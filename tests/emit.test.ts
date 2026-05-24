@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { emitMoves } from '../src/gcode/emit';
+import { emitMoves, emitFile, type Program } from '../src/gcode/emit';
 import type { Entity } from '../src/dxf/types';
 
 describe('emitMoves - LINE', () => {
@@ -103,5 +103,26 @@ describe('emitMoves - POLYLINE', () => {
     };
     const moves = emitMoves([{ entity: poly, reversed: false }]);
     expect(moves).toEqual(['G03 X  1.000000 Y  0.000000 I  0.500000 J  0.000000;']);
+  });
+});
+
+describe('emitFile', () => {
+  it('produces a complete file with line numbers from N5 step 2', () => {
+    const prog: Program = {
+      start: { x: 0, y: -20 },
+      moves: [
+        'G01 X  0.000000 Y-18.000000;',
+        'G01 X 22.767021 Y -2.681294;',
+      ],
+    };
+    const text = emitFile(prog);
+    expect(text).toBe(
+      '\n' +
+      'N5 G90; \n' +
+      'N7 G00 X  0.000000 Y-20.000000; \n' +
+      'N9 G01 X  0.000000 Y-18.000000; \n' +
+      'N11 G01 X 22.767021 Y -2.681294; \n' +
+      'N13 M02; \n'
+    );
   });
 });

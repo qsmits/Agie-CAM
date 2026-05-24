@@ -84,6 +84,31 @@ function emitPolyline(
   return out;
 }
 
+export type Program = {
+  start: Point;
+  moves: string[];
+};
+
+export function emitFile(prog: Program): string {
+  const lines: string[] = [];
+  lines.push('');                              // leading blank line
+  lines.push(`G90;`);                          // absolute
+  lines.push(`G00 ${formatAxis('X', prog.start.x)} ${formatAxis('Y', prog.start.y)};`);
+  for (const m of prog.moves) lines.push(m);
+  lines.push('M02;');
+
+  // Number every non-empty line starting at N5 step 2.
+  let n = 5;
+  return lines
+    .map((line) => {
+      if (line === '') return '';
+      const out = `N${n} ${line} `;
+      n += 2;
+      return out;
+    })
+    .join('\n') + '\n';
+}
+
 export function emitMoves(path: OrderedEntity[], opts: EmitOptions = {}): string[] {
   const out: string[] = [];
   for (const { entity, reversed } of path) {
