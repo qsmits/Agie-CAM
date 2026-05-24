@@ -8,7 +8,7 @@ const SUPPORTED = new Set(['LINE', 'ARC', 'CIRCLE', 'LWPOLYLINE', 'POLYLINE']);
 type RawEntity = {
   type: string;
   layer?: string;
-  handle?: string;
+  handle?: string | number;
   vertices?: { x: number; y: number; bulge?: number }[];
   // LINE can be returned as { type, vertices: [start, end] } OR { start, end }.
   start?: { x: number; y: number };
@@ -29,9 +29,9 @@ export function parseDxf(filename: string, text: string): DxfDocument {
   const entities: Entity[] = [];
   const skippedMap = new Map<string, number>();
   let counter = 0;
-  const nextId = (handle?: string) => handle ? `h${handle}` : `e${++counter}`;
+  const nextId = (handle?: string | number) => handle != null ? `h${handle}` : `e${++counter}`;
 
-  for (const re of raw.entities as RawEntity[]) {
+  for (const re of raw.entities as unknown as RawEntity[]) {
     if (!SUPPORTED.has(re.type)) {
       skippedMap.set(re.type, (skippedMap.get(re.type) ?? 0) + 1);
       continue;

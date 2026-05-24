@@ -1,0 +1,87 @@
+import { orderChain, type ChainResult } from '../chain/ordering';
+import { documentStore } from './document.svelte';
+
+const PALETTE = [
+  '#e6194B', '#3cb44b', '#4363d8', '#f58231',
+  '#911eb4', '#42d4f4', '#f032e6', '#9A6324',
+  '#469990', '#bfef45',
+];
+
+export type StartHandle =
+  | { kind: 'endpoint'; entityId: string; which: 'first' | 'second' }
+  | { kind: 'angle';    entityId: string; angle: number };
+
+export type Toolpath = {
+  id: string;
+  name: string;
+  color: string;
+  entityIds: string[];
+  start: StartHandle | null;
+  direction: 'forward' | 'reverse';
+  selectedForExport: boolean;
+};
+
+let nextId = 1;
+const newId = () => `tp${nextId++}`;
+
+class ToolpathsStore {
+  toolpaths = $state<Toolpath[]>([]);
+  activeId = $state<string | null>(null);
+  tolerance = $state<number>(this.loadTolerance());
+
+  private loadTolerance(): number {
+    if (typeof localStorage === 'undefined') return 0.01;
+    const raw = localStorage.getItem('agie.tolerance');
+    const n = raw ? Number(raw) : NaN;
+    return Number.isFinite(n) && n > 0 ? n : 0.01;
+  }
+
+  saveTolerance() {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('agie.tolerance', String(this.tolerance));
+    }
+  }
+
+  active(): Toolpath | null {
+    return this.toolpaths.find((t) => t.id === this.activeId) ?? null;
+  }
+
+  create(): Toolpath {
+    const color = PALETTE[this.toolpaths.length % PALETTE.length];
+    const t: Toolpath = {
+      id: newId(), name: '', color,
+      entityIds: [], start: null, direction: 'forward', selectedForExport: true,
+    };
+    this.toolpaths.push(t);
+    this.activeId = t.id;
+    return t;
+  }
+
+  delete(id: string) {
+    this.toolpaths = this.toolpaths.filter((t) => t.id !== id);
+    if (this.activeId === id) this.activeId = this.toolpaths[0]?.id ?? null;
+  }
+
+  toggleEntity(entityId: string) {
+    const t = this.active();
+    if (!t) return;
+    const idx = t.entityIds.indexOf(entityId);
+    if (idx >= 0) t.entityIds.splice(idx, 1);
+    else t.entityIds.push(entityId);
+  }
+
+  reverse(id: string) {
+    const t = this.toolpaths.find((x) => x.id === id);
+    if (!t) return;
+    t.direction = t.direction === 'forward' ? 'reverse' : 'forward';
+  }
+
+  resolve(t: Toolpath): ChainResult {
+    const doc = documentStore.doc;
+    if (!doc) return { kind: 'invalid', reason: 'no document loaded' };
+    const entities = doc.entities.filter((e) => t.entityIds.includes(e.id));
+    return orderChain(entities, this.tolerance);
+  }
+}
+
+export const toolpathsStore = new ToolpathsStore();
