@@ -72,13 +72,15 @@ export function orderChain(entities: Entity[], tolerance: number): ChainResult {
     }
   }
 
-  // Closed entity combined with others: deferred to v1.1 (virtual split).
+  // A closed entity reaching orderChain *with* other entities means the upstream
+  // virtual-split couldn't split it (not enough touch points with the rest of
+  // the selection). Surface that directly.
   for (const e of entities) {
     if (e.type === 'CIRCLE' && entities.length > 1) {
-      return { kind: 'invalid', reason: 'CIRCLE combined with other entities not yet supported (Task 9)' };
+      return { kind: 'invalid', reason: `circle ${e.id} doesn't share at least 2 connection points with the rest of the selection` };
     }
     if ((e.type === 'LWPOLYLINE' || e.type === 'POLYLINE') && e.closed && entities.length > 1) {
-      return { kind: 'invalid', reason: 'closed POLYLINE combined with other entities not yet supported (Task 9)' };
+      return { kind: 'invalid', reason: `closed polyline ${e.id} doesn't share at least 2 connection points (vertices touching another entity) with the rest of the selection` };
     }
   }
 

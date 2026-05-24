@@ -26,11 +26,8 @@ function buildFiles(
       errors.push({ toolpath: t.name || t.id, reason: resolved.reason });
       continue;
     }
-    const ordered = resolved.walk.map((s) => ({
-      entity: doc.entities.find((e) => e.id === s.entityId)!,
-      reversed: s.reversed,
-    }));
-    const moves = emitMoves(ordered, {
+    // resolved.walk includes the actual Entity (may be a synthetic split piece).
+    const moves = emitMoves(resolved.walk, {
       circleStartAngle: resolved.kind === 'closed' ? resolved.circleStartAngle : undefined,
     });
     const text = emitFile({ start: resolved.startPoint, moves });

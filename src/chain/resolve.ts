@@ -2,10 +2,15 @@ import type { Entity, Point } from '../dxf/types';
 import type { WalkStep } from './ordering';
 import { orderChain } from './ordering';
 import { distance, pointOnCircle, angleOfPoint } from './geometry';
+import { expandClosedEntities } from './split';
+
+export type ResolvedStep = { entity: Entity; reversed: boolean };
 
 export type ResolvedOpen = {
   kind: 'open';
-  walk: { entityId: string; reversed: boolean }[];
+  /** Walk steps include the resolved Entity inline (synthetic entities from
+   * virtual-split are not in the original Document). */
+  walk: ResolvedStep[];
   startPoint: Point;
   endPoint: Point;
   /** Points along the walk; length = walk.length + 1. nodePoints[0] = startPoint. */
@@ -14,7 +19,7 @@ export type ResolvedOpen = {
 
 export type ResolvedClosed = {
   kind: 'closed';
-  walk: { entityId: string; reversed: boolean }[];
+  walk: ResolvedStep[];
   startPoint: Point;
   /** Length = walk.length. nodePoints[0] = startPoint; after the last step the walk loops to [0]. */
   nodePoints: Point[];
@@ -35,13 +40,24 @@ export type ResolveInput = {
 
 /** Apply startOverride and direction on top of the base chain ordering. */
 export function resolveToolpath(input: ResolveInput): ResolvedToolpath {
-  const chain = orderChain(input.entities, input.tolerance);
+  // Virtual-split closed entities (CIRCLE, closed POLYLINE) at touch points
+  // with other selected entities, so they participate in the chain.
+  const expanded = expandClosedEntities(input.entities, input.tolerance);
+  const expandedById = new Map(expanded.map((e) => [e.id, e]));
+
+  const chain = orderChain(expanded, input.tolerance);
   if (chain.kind === 'invalid') return chain;
+
+  const resolveEntity = (id: string): Entity => {
+    const e = expandedById.get(id);
+    if (!e) throw new Error(`resolveToolpath: missing entity ${id}`);
+    return e;
+  };
 
   // Lone CIRCLE: startOverride sets the angle; nodePoints have no meaning here.
   const loneCircle =
-    input.entities.length === 1 && input.entities[0].type === 'CIRCLE'
-      ? (input.entities[0] as Extract<Entity, { type: 'CIRCLE' }>)
+    expanded.length === 1 && expanded[0].type === 'CIRCLE'
+      ? (expanded[0] as Extract<Entity, { type: 'CIRCLE' }>)
       : null;
 
   if (loneCircle) {
@@ -52,7 +68,7 @@ export function resolveToolpath(input: ResolveInput): ResolvedToolpath {
     const startPoint = pointOnCircle(loneCircle.center, loneCircle.radius, angle);
     return {
       kind: 'closed',
-      walk: chain.walk.map((s) => ({ entityId: s.entityId, reversed: input.direction === 'reverse' })),
+      walk: chain.walk.map((s) => ({ entity: resolveEntity(s.entityId), reversed: input.direction === 'reverse' })),
       startPoint,
       nodePoints: [startPoint],
       circleStartAngle: angle,
@@ -101,7 +117,10 @@ export function resolveToolpath(input: ResolveInput): ResolvedToolpath {
     }
   }
 
-  const orderedWalk = walk.map((s) => ({ entityId: s.entityId, reversed: s.reversed }));
+  const orderedWalk: ResolvedStep[] = walk.map((s) => ({
+    entity: resolveEntity(s.entityId),
+    reversed: s.reversed,
+  }));
   if (chain.kind === 'open') {
     return { kind: 'open', walk: orderedWalk, startPoint, endPoint, nodePoints };
   }

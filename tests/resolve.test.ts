@@ -28,7 +28,7 @@ describe('resolveToolpath - open chain', () => {
     if (r.kind !== 'open') throw new Error('expected open');
     expect(r.startPoint).toEqual({ x: 10, y: 10 });
     expect(r.endPoint).toEqual({ x: 0, y: 0 });
-    expect(r.walk.map((s) => s.entityId)).toEqual(['B', 'A']);
+    expect(r.walk.map((s) => s.entity.id)).toEqual(['B', 'A']);
   });
 
   it('direction=reverse flips an open chain', () => {
@@ -64,7 +64,7 @@ describe('resolveToolpath - closed square', () => {
     const rev = resolveToolpath({ entities: sq, tolerance: 0.01, direction: 'reverse' });
     if (fwd.kind !== 'closed' || rev.kind !== 'closed') throw new Error();
     expect(rev.startPoint).toEqual(fwd.startPoint);
-    expect(rev.walk.map((s) => s.entityId)).toEqual(fwd.walk.map((s) => s.entityId).slice().reverse());
+    expect(rev.walk.map((s) => s.entity.id)).toEqual(fwd.walk.map((s) => s.entity.id).slice().reverse());
   });
 });
 
