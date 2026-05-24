@@ -137,12 +137,19 @@
       e.preventDefault();
     }
   }
+  // Live cursor world coordinates (for the readout overlay).
+  let cursorWorld = $state<Point | null>(null);
+  let originSx = $derived(tx(0));
+  let originSy = $derived(ty(0));
   function onPointerMove(e: PointerEvent) {
+    const rect = svgEl?.getBoundingClientRect();
+    if (rect) cursorWorld = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
     if (!dragging) return;
     panX = dragStart.panX + (e.clientX - dragStart.x);
     panY = dragStart.panY + (e.clientY - dragStart.y);
   }
   function onPointerUp() { dragging = false; }
+  function onPointerLeave() { cursorWorld = null; }
 
   const tx = (x: number) => panX + scale * x;
   const ty = (y: number) => panY - scale * y;
@@ -187,6 +194,16 @@
 <svelte:window onkeydown={onKeyDown} onkeyup={onKeyUp} />
 
 <div class="viewer-frame" bind:clientWidth={viewW} bind:clientHeight={viewH}>
+<div class="hud">
+  <button
+    class="origin-btn"
+    title="Center the view on the workpiece origin (0,0)"
+    onclick={() => { if (viewW && viewH) { panX = viewW / 2; panY = viewH / 2; } }}
+  >⊕ origin</button>
+  {#if cursorWorld}
+    <span class="readout">X {cursorWorld.x.toFixed(3)} · Y {cursorWorld.y.toFixed(3)}</span>
+  {/if}
+</div>
 <svg
   bind:this={svgEl}
   class="viewer"
@@ -195,9 +212,18 @@
   onpointerdown={onPointerDown}
   onpointermove={onPointerMove}
   onpointerup={onPointerUp}
+  onpointerleave={onPointerLeave}
   oncontextmenu={(e) => e.preventDefault()}
   style:cursor={space || dragging ? 'grab' : 'default'}
 >
+  <!-- Origin marker: crosshair + axis ticks + "0,0" label at world (0,0). -->
+  <line x1={originSx - 14} y1={originSy} x2={originSx + 14} y2={originSy} stroke="#888" stroke-width="0.8" opacity="0.6" pointer-events="none" />
+  <line x1={originSx} y1={originSy - 14} x2={originSx} y2={originSy + 14} stroke="#888" stroke-width="0.8" opacity="0.6" pointer-events="none" />
+  <line x1={originSx + 4} y1={originSy} x2={originSx + 12} y2={originSy} stroke="#c14b3d" stroke-width="1.5" pointer-events="none" />
+  <line x1={originSx} y1={originSy - 4} x2={originSx} y2={originSy - 12} stroke="#3e8540" stroke-width="1.5" pointer-events="none" />
+  <text x={originSx + 14} y={originSy - 14} font-size="10" fill="#666" pointer-events="none">+X</text>
+  <text x={originSx - 4} y={originSy - 16} font-size="10" fill="#666" text-anchor="end" pointer-events="none">+Y</text>
+  <text x={originSx + 5} y={originSy + 12} font-size="9" fill="#666" pointer-events="none">0,0</text>
   {#each doc.entities as e (e.id)}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -340,8 +366,19 @@
 </div>
 
 <style>
-  .viewer-frame { flex: 1; width: 100%; min-height: 0; display: block; }
+  .viewer-frame { flex: 1; width: 100%; min-height: 0; display: block; position: relative; }
   .viewer { display: block; background: #fafafa; border: 1px solid #ddd; touch-action: none; user-select: none; overscroll-behavior: contain; }
+  .hud {
+    position: absolute; top: 6px; left: 6px;
+    display: flex; align-items: center; gap: 0.5rem;
+    background: rgba(255, 255, 255, 0.85);
+    padding: 0.2rem 0.5rem; border-radius: 4px;
+    font-size: 0.75rem; color: #444;
+    pointer-events: none;
+  }
+  .origin-btn { pointer-events: auto; font-size: 0.75rem; padding: 0.15rem 0.4rem; cursor: pointer; background: white; border: 1px solid #ccc; border-radius: 3px; }
+  .origin-btn:hover { background: #f0f0f0; }
+  .readout { font-variant-numeric: tabular-nums; }
   .entity { cursor: pointer; }
   .entity:hover { stroke-width: 4; }
   .candidate { cursor: crosshair; }
