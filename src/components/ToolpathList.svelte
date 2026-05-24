@@ -101,16 +101,48 @@
             <option value="die">die</option>
           </select>
         </label>
-        <label class="cut-field" title="Pierce hole diameter. If the pierce hole is OFF the contour (Cmd+click in viewer), the button below will say 'reset'.">
+        <label class="cut-field" title="Pierce hole diameter.">
           pierce ⌀
           <input type="number" step="0.1" min="0.1" bind:value={t.cut.pierceDiameter} /> mm
+        </label>
+        <span></span>
+      </li>
+      <li class="details" class:active={store.activeId === t.id}>
+        <span></span>
+        <label class="cut-field" title="Pierce hole X (mm). Blank = use chain start. Cmd+click in viewer to place graphically.">
+          pierce X
+          <input
+            type="number" step="0.001" placeholder="(chain start)"
+            value={t.piercePoint?.x ?? ''}
+            onchange={(e) => {
+              const raw = (e.currentTarget as HTMLInputElement).value.trim();
+              if (raw === '') { store.setPiercePoint(t.id, null); return; }
+              const x = Number(raw);
+              const y = t.piercePoint?.y ?? 0;
+              if (Number.isFinite(x)) store.setPiercePoint(t.id, { x, y });
+            }}
+          />
+        </label>
+        <label class="cut-field" title="Pierce hole Y (mm). Blank = use chain start.">
+          pierce Y
+          <input
+            type="number" step="0.001" placeholder="(chain start)"
+            value={t.piercePoint?.y ?? ''}
+            onchange={(e) => {
+              const raw = (e.currentTarget as HTMLInputElement).value.trim();
+              if (raw === '') { store.setPiercePoint(t.id, null); return; }
+              const y = Number(raw);
+              const x = t.piercePoint?.x ?? 0;
+              if (Number.isFinite(y)) store.setPiercePoint(t.id, { x, y });
+            }}
+          />
         </label>
         {#if t.piercePoint}
           <button
             class="pierce-reset"
-            title="Pierce is off-contour. Click to clear and use the chain start instead."
+            title="Clear the explicit pierce coordinates and use the chain start instead."
             onclick={() => store.setPiercePoint(t.id, null)}
-          >reset pierce</button>
+          >reset</button>
         {:else}
           <span></span>
         {/if}
