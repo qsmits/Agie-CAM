@@ -12,13 +12,20 @@
     candidates: Point[];      // every legal start position the user can click
   } | null;
 
-  let { doc, toolpathColors = {}, overlay = null, onEntityClick, onStartPick }: {
+  let { doc, toolpathColors = {}, overlay = null, onEntityClick, onEntityDelete, onStartPick }: {
     doc: DxfDocument;
     toolpathColors?: Record<string, string>;
     overlay?: Overlay;
     onEntityClick?: (entityId: string, shiftKey: boolean) => void;
+    onEntityDelete?: (entityId: string) => void;
     onStartPick?: (p: Point) => void;
   } = $props();
+
+  function entityContextMenu(evt: MouseEvent, entityId: string) {
+    evt.preventDefault();
+    evt.stopPropagation();
+    onEntityDelete?.(entityId);
+  }
 
   let scale = $state(1);
   let panX = $state(0);
@@ -143,6 +150,7 @@
   onpointerdown={onPointerDown}
   onpointermove={onPointerMove}
   onpointerup={onPointerUp}
+  oncontextmenu={(e) => e.preventDefault()}
   style:cursor={space || dragging ? 'grab' : 'default'}
 >
   {#each doc.entities as e (e.id)}
@@ -154,18 +162,22 @@
         x2={tx(e.end.x)}   y2={ty(e.end.y)}
         stroke={colorOf(e.id)} stroke-width="2"
         onclick={(evt: MouseEvent) => onEntityClick?.(e.id, evt.shiftKey)}
+        oncontextmenu={(evt: MouseEvent) => entityContextMenu(evt, e.id)}
         class="entity"
       />
     {:else if e.type === 'ARC'}
       <path d={arcPath(e)} stroke={colorOf(e.id)} stroke-width="2" fill="none"
-            onclick={(evt: MouseEvent) => onEntityClick?.(e.id, evt.shiftKey)} class="entity" />
+            onclick={(evt: MouseEvent) => onEntityClick?.(e.id, evt.shiftKey)}
+        oncontextmenu={(evt: MouseEvent) => entityContextMenu(evt, e.id)} class="entity" />
     {:else if e.type === 'CIRCLE'}
       <circle cx={tx(e.center.x)} cy={ty(e.center.y)} r={scale * e.radius}
               stroke={colorOf(e.id)} stroke-width="2" fill="none"
-              onclick={(evt: MouseEvent) => onEntityClick?.(e.id, evt.shiftKey)} class="entity" />
+              onclick={(evt: MouseEvent) => onEntityClick?.(e.id, evt.shiftKey)}
+        oncontextmenu={(evt: MouseEvent) => entityContextMenu(evt, e.id)} class="entity" />
     {:else}
       <path d={polylinePath(e)} stroke={colorOf(e.id)} stroke-width="2" fill="none"
-            onclick={(evt: MouseEvent) => onEntityClick?.(e.id, evt.shiftKey)} class="entity" />
+            onclick={(evt: MouseEvent) => onEntityClick?.(e.id, evt.shiftKey)}
+        oncontextmenu={(evt: MouseEvent) => entityContextMenu(evt, e.id)} class="entity" />
     {/if}
   {/each}
 

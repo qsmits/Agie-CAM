@@ -111,6 +111,15 @@
     if (active) toolpathsStore.setStartOverride(active.id, p);
   }
 
+  function onEntityDelete(entityId: string) {
+    // Cascade: remove from every toolpath that referenced it.
+    for (const t of toolpathsStore.toolpaths) {
+      const idx = t.entityIds.indexOf(entityId);
+      if (idx >= 0) t.entityIds.splice(idx, 1);
+    }
+    documentStore.deleteEntity(entityId);
+  }
+
   function onKey(e: KeyboardEvent) {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     if (e.key === 'n' || e.key === 'N') { toolpathsStore.create(); e.preventDefault(); }
@@ -156,11 +165,13 @@
           toolpathColors={entityColors}
           overlay={activeOverlay}
           {onEntityClick}
+          {onEntityDelete}
           {onStartPick}
         />
         <div class="hint">
           <strong>click</strong> entity → pick up its connected chain ·
           <strong>shift+click</strong> → toggle single entity ·
+          <strong>right-click</strong> entity → delete (reload DXF to restore) ·
           <strong>drag</strong> background or <strong>space+drag</strong> → pan ·
           <strong>wheel</strong> → zoom ·
           <strong>R</strong> → reverse direction ·
