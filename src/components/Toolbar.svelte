@@ -3,9 +3,11 @@
   import { toolpathsStore } from '../stores/toolpaths.svelte';
   import { parseDxf } from '../dxf/parse';
   import { exportToolpaths } from '../io/export';
+  import HelpDialog from './HelpDialog.svelte';
 
   let busy = $state(false);
   let message = $state<string | null>(null);
+  let helpOpen = $state(false);
 
   async function openFile(file: File) {
     busy = true;
@@ -63,8 +65,12 @@
     Export selected ({selectedCount})
   </button>
 
+  <button class="help" onclick={() => (helpOpen = true)} title="Settings reference (what each field does)">?</button>
+
   {#if message}<span class="msg">{message}</span>{/if}
 </header>
+
+<HelpDialog open={helpOpen} onClose={() => (helpOpen = false)} />
 
 <style>
   .toolbar { display: flex; align-items: center; gap: 1rem; padding: 0.5rem 1rem;
@@ -86,4 +92,6 @@
   .tol input { padding: 0.1rem 0.25rem; }
   button { padding: 0.35rem 0.75rem; font-size: 0.95rem; cursor: pointer; }
   button:disabled { cursor: not-allowed; opacity: 0.5; }
+  .help { width: 1.8rem; padding: 0.2rem; border-radius: 50%; font-weight: 600; color: #4a6fcc; border: 1px solid #4a6fcc; background: white; }
+  .help:hover { background: #4a6fcc; color: white; }
 </style>
