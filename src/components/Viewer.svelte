@@ -13,16 +13,27 @@
       candidates: Point[];      // every legal start position the user can click
     };
     issuePoint?: Point;         // rendered as a red X when set
+    snapSource?: Point;         // rendered as a yellow ring when set
   } | null;
+
+  type ClickModifiers = { shift: boolean; alt: boolean };
 
   let { doc, toolpathColors = {}, overlay = null, onEntityClick, onEntityDelete, onStartPick }: {
     doc: DxfDocument;
     toolpathColors?: Record<string, string>;
     overlay?: Overlay;
-    onEntityClick?: (entityId: string, shiftKey: boolean) => void;
+    onEntityClick?: (entityId: string, mods: ClickModifiers, worldClick: Point) => void;
     onEntityDelete?: (entityId: string) => void;
     onStartPick?: (p: Point) => void;
   } = $props();
+
+  function screenToWorld(sx: number, sy: number): Point {
+    return { x: (sx - panX) / scale, y: -(sy - panY) / scale };
+  }
+  function clickWorld(evt: MouseEvent): Point {
+    const rect = svgEl.getBoundingClientRect();
+    return screenToWorld(evt.clientX - rect.left, evt.clientY - rect.top);
+  }
 
   function entityContextMenu(evt: MouseEvent, entityId: string) {
     evt.preventDefault();
@@ -164,22 +175,22 @@
         x1={tx(e.start.x)} y1={ty(e.start.y)}
         x2={tx(e.end.x)}   y2={ty(e.end.y)}
         stroke={colorOf(e.id)} stroke-width="2"
-        onclick={(evt: MouseEvent) => onEntityClick?.(e.id, evt.shiftKey)}
+        onclick={(evt: MouseEvent) => onEntityClick?.(e.id, { shift: evt.shiftKey, alt: evt.altKey }, clickWorld(evt))}
         oncontextmenu={(evt: MouseEvent) => entityContextMenu(evt, e.id)}
         class="entity"
       />
     {:else if e.type === 'ARC'}
       <path d={arcPath(e)} stroke={colorOf(e.id)} stroke-width="2" fill="none"
-            onclick={(evt: MouseEvent) => onEntityClick?.(e.id, evt.shiftKey)}
+            onclick={(evt: MouseEvent) => onEntityClick?.(e.id, { shift: evt.shiftKey, alt: evt.altKey }, clickWorld(evt))}
         oncontextmenu={(evt: MouseEvent) => entityContextMenu(evt, e.id)} class="entity" />
     {:else if e.type === 'CIRCLE'}
       <circle cx={tx(e.center.x)} cy={ty(e.center.y)} r={scale * e.radius}
               stroke={colorOf(e.id)} stroke-width="2" fill="none"
-              onclick={(evt: MouseEvent) => onEntityClick?.(e.id, evt.shiftKey)}
+              onclick={(evt: MouseEvent) => onEntityClick?.(e.id, { shift: evt.shiftKey, alt: evt.altKey }, clickWorld(evt))}
         oncontextmenu={(evt: MouseEvent) => entityContextMenu(evt, e.id)} class="entity" />
     {:else}
       <path d={polylinePath(e)} stroke={colorOf(e.id)} stroke-width="2" fill="none"
-            onclick={(evt: MouseEvent) => onEntityClick?.(e.id, evt.shiftKey)}
+            onclick={(evt: MouseEvent) => onEntityClick?.(e.id, { shift: evt.shiftKey, alt: evt.altKey }, clickWorld(evt))}
         oncontextmenu={(evt: MouseEvent) => entityContextMenu(evt, e.id)} class="entity" />
     {/if}
   {/each}
@@ -228,6 +239,12 @@
       <line x1={tipX} y1={tipY}
             x2={tipX - ux * 8 - uy * 5} y2={tipY - uy * 8 + ux * 5}
             stroke={overlay.color} stroke-width="2" pointer-events="none" />
+    {/if}
+    {#if overlay.snapSource}
+      {@const ssx = tx(overlay.snapSource.x)}
+      {@const ssy = ty(overlay.snapSource.y)}
+      <circle cx={ssx} cy={ssy} r="9" fill="none" stroke="#f0b800" stroke-width="3" pointer-events="none" />
+      <circle cx={ssx} cy={ssy} r="3" fill="#f0b800" pointer-events="none" />
     {/if}
     {#if overlay.issuePoint}
       {@const ix = tx(overlay.issuePoint.x)}

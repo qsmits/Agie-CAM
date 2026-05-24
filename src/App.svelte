@@ -6,7 +6,8 @@
   import { toolpathsStore } from './stores/toolpaths.svelte';
   import { parseDxf } from './dxf/parse';
   import { buildComponents } from './chain/components';
-  import type { Point } from './dxf/types';
+  import { distance } from './chain/geometry';
+  import type { Entity, Point } from './dxf/types';
 
   let entityColors = $derived.by(() => {
     const map: Record<string, string> = {};
@@ -24,17 +25,23 @@
       candidates: Point[];
     };
     issuePoint?: Point;
+    snapSource?: Point;
   } | null;
 
   let activeOverlay = $derived.by((): ViewerOverlay => {
     const active = toolpathsStore.active();
-    if (!active || active.entityIds.length === 0) return null;
+    if (!active || active.entityIds.length === 0) {
+      // Still show snap source if user is mid-snap, even without an active toolpath.
+      return snapSource ? { color: '#888', snapSource: snapSource.point } : null;
+    }
     const resolved = toolpathsStore.resolveFull(active);
 
     if (resolved.kind === 'invalid') {
-      return resolved.point
-        ? { color: active.color, issuePoint: resolved.point }
-        : null;
+      return {
+        color: active.color,
+        issuePoint: resolved.point,
+        snapSource: snapSource?.point,
+      };
     }
 
     // Direction arrow: from start, pointing toward the next node (or, for a lone
@@ -61,6 +68,7 @@
     return {
       color: active.color,
       start: { point: resolved.startPoint, arrowTo, candidates },
+      snapSource: snapSource?.point,
     };
   });
 
@@ -126,8 +134,63 @@
     documentStore.deleteEntity(entityId);
   }
 
+  // Endpoint-snap (alt+click) tool state.
+  type EndpointRef = { entityId: string; which: 'first' | 'second'; point: Point };
+  let snapSource: EndpointRef | null = $state(null);
+
+  function nearestSupportedEndpoint(e: Entity, near: Point): EndpointRef | null {
+    if (e.type === 'LINE') {
+      const dStart = distance(near, e.start);
+      const dEnd = distance(near, e.end);
+      return dStart <= dEnd
+        ? { entityId: e.id, which: 'first', point: { x: e.start.x, y: e.start.y } }
+        : { entityId: e.id, which: 'second', point: { x: e.end.x, y: e.end.y } };
+    }
+    if ((e.type === 'LWPOLYLINE' || e.type === 'POLYLINE') && !e.closed) {
+      const first = e.vertices[0];
+      const last = e.vertices[e.vertices.length - 1];
+      return distance(near, first) <= distance(near, last)
+        ? { entityId: e.id, which: 'first', point: { x: first.x, y: first.y } }
+        : { entityId: e.id, which: 'second', point: { x: last.x, y: last.y } };
+    }
+    return null;   // ARC, CIRCLE, closed polyline
+  }
+
+  function handleAltClick(entityId: string, worldClick: Point) {
+    const doc = documentStore.doc;
+    if (!doc) return;
+    const e = doc.entities.find((x) => x.id === entityId);
+    if (!e) return;
+    const ep = nearestSupportedEndpoint(e, worldClick);
+    if (!ep) {
+      // ARC / CIRCLE / closed polyline endpoints can't be moved in v0.4.
+      return;
+    }
+    if (!snapSource) {
+      snapSource = ep;
+      return;
+    }
+    if (snapSource.entityId === ep.entityId && snapSource.which === ep.which) {
+      // Clicked the same endpoint — cancel.
+      snapSource = null;
+      return;
+    }
+    // Snap source endpoint to target endpoint coordinates.
+    documentStore.moveEndpoint(snapSource.entityId, snapSource.which, ep.point);
+    snapSource = null;
+  }
+
+  function onEntityClickWithModifiers(entityId: string, mods: { shift: boolean; alt: boolean }, worldClick: Point) {
+    if (mods.alt) {
+      handleAltClick(entityId, worldClick);
+      return;
+    }
+    onEntityClick(entityId, mods.shift);
+  }
+
   function onKey(e: KeyboardEvent) {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    if (e.key === 'Escape') { snapSource = null; e.preventDefault(); }
     if (e.key === 'n' || e.key === 'N') { toolpathsStore.create(); e.preventDefault(); }
     if (e.key === 'r' || e.key === 'R') {
       const a = toolpathsStore.active();
@@ -170,18 +233,19 @@
           doc={documentStore.doc}
           toolpathColors={entityColors}
           overlay={activeOverlay}
-          {onEntityClick}
+          onEntityClick={onEntityClickWithModifiers}
           {onEntityDelete}
           {onStartPick}
         />
         <div class="hint">
           <strong>click</strong> entity → pick up its connected chain ·
           <strong>shift+click</strong> → toggle single entity ·
+          <strong>alt+click</strong> twice → snap one endpoint onto another (LINE/POLYLINE only) ·
           <strong>right-click</strong> entity → delete (reload DXF to restore) ·
           <strong>drag</strong> background or <strong>space+drag</strong> → pan ·
           <strong>wheel</strong> → zoom ·
-          <strong>R</strong> → reverse direction ·
-          <strong>N</strong> → new toolpath
+          <strong>R</strong> → reverse · <strong>N</strong> → new toolpath ·
+          <strong>Esc</strong> → cancel snap
         </div>
       {:else}
         <div class="empty">
