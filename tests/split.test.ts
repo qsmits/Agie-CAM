@@ -74,6 +74,70 @@ describe('expandClosedEntities', () => {
     expect(subs[1].closed).toBe(false);
   });
 
+  it('splits an ARC at a mid-body tangent touch from a line', () => {
+    // Arc from 0 to π centered at origin, radius 5 (upper half-circle).
+    // A line ending at (0, 5) — the top of the arc, at angle π/2 — should
+    // virtually split the arc into two halves.
+    const arc: Entity = {
+      id: 'A1', type: 'ARC', layer: '0',
+      center: { x: 0, y: 0 }, radius: 5,
+      startAngle: 0, endAngle: Math.PI,
+    };
+    const line: Entity = {
+      id: 'L1', type: 'LINE', layer: '0',
+      start: { x: 0, y: 10 }, end: { x: 0, y: 5 },
+    };
+    const r = expandClosedEntities([arc, line], 0.01);
+    const arcs = r.filter((e) => e.type === 'ARC');
+    expect(arcs.length).toBe(2);
+    if (arcs[0].type !== 'ARC' || arcs[1].type !== 'ARC') throw new Error();
+    expect(arcs[0].startAngle).toBeCloseTo(0);
+    expect(arcs[0].endAngle).toBeCloseTo(Math.PI / 2);
+    expect(arcs[1].startAngle).toBeCloseTo(Math.PI / 2);
+    expect(arcs[1].endAngle).toBeCloseTo(Math.PI);
+    // Line is kept as-is.
+    expect(r.find((e) => e.id === 'L1')?.type).toBe('LINE');
+  });
+
+  it('does NOT split an ARC when touches are only at its existing endpoints', () => {
+    // Arc from 0 to π; a line ends at (5, 0) which is the arc's start point.
+    const arc: Entity = {
+      id: 'A1', type: 'ARC', layer: '0',
+      center: { x: 0, y: 0 }, radius: 5,
+      startAngle: 0, endAngle: Math.PI,
+    };
+    const line: Entity = {
+      id: 'L1', type: 'LINE', layer: '0',
+      start: { x: 10, y: 0 }, end: { x: 5, y: 0 },
+    };
+    const r = expandClosedEntities([arc, line], 0.01);
+    const arcs = r.filter((e) => e.type === 'ARC');
+    expect(arcs.length).toBe(1);    // unchanged
+    expect(arcs[0].id).toBe('A1');
+  });
+
+  it('splits an ARC at multiple mid-body touches', () => {
+    // Arc 0 to π. Touches at π/3 and 2π/3 → split into 3 sub-arcs.
+    const arc: Entity = {
+      id: 'A1', type: 'ARC', layer: '0',
+      center: { x: 0, y: 0 }, radius: 5,
+      startAngle: 0, endAngle: Math.PI,
+    };
+    const lineA: Entity = {
+      id: 'L1', type: 'LINE', layer: '0',
+      start: { x: 5, y: 10 },
+      end: { x: 5 * Math.cos(Math.PI / 3), y: 5 * Math.sin(Math.PI / 3) },
+    };
+    const lineB: Entity = {
+      id: 'L2', type: 'LINE', layer: '0',
+      start: { x: -5, y: 10 },
+      end: { x: 5 * Math.cos(2 * Math.PI / 3), y: 5 * Math.sin(2 * Math.PI / 3) },
+    };
+    const r = expandClosedEntities([arc, lineA, lineB], 0.01);
+    const arcs = r.filter((e) => e.type === 'ARC');
+    expect(arcs.length).toBe(3);
+  });
+
   it('preserves bulges when splitting a closed polyline', () => {
     // Slot-shape: 4 verts with bulge between v1 and v2 (half-circle on right).
     // Touched at v0 and v2.

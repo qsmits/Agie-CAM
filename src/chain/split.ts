@@ -2,16 +2,22 @@ import type { Entity, Point, PolylineVertex } from '../dxf/types';
 import { distance, pointOnCircle, angleOfPoint } from './geometry';
 
 /**
- * Expand closed entities (CIRCLE, closed POLYLINE) into open arcs / sub-polylines
- * at every point where another selected entity's endpoint touches their boundary.
+ * Expand entities with touch points along their body into smaller sub-entities,
+ * so they can participate in chain detection at the touch positions.
+ *
+ *   - CIRCLE: split into N arcs at touch points on the circumference
+ *   - closed POLYLINE: split into N sub-polylines at touched vertices
+ *   - ARC: split into N+1 sub-arcs at touch points along the arc body
+ *     (touches at the arc's own startAngle/endAngle are ignored — those are
+ *     already chain-connectable endpoints)
  *
  * Caller contract:
- *   - If `entities` is a single closed entity (lone), it is returned unchanged
- *     (handled as a lone closed chain by orderChain).
- *   - A closed entity with fewer than 2 touch points is also returned unchanged;
- *     orderChain will then surface it as invalid.
- *   - Touch points are assumed to snap to existing polyline vertices within
- *     tolerance. Touches mid-edge are not supported in v1.1.
+ *   - If `entities` is a single entity (lone), it is returned unchanged
+ *     (handled as a lone closed chain or trivially as a single open entity).
+ *   - A CIRCLE / closed POLYLINE with fewer than 2 touch points is returned
+ *     unchanged; orderChain will surface it as invalid.
+ *   - Touch points on closed POLYLINEs are assumed to snap to existing vertices
+ *     within tolerance. Mid-edge polyline touches are not yet supported.
  */
 export function expandClosedEntities(entities: Entity[], tolerance: number): Entity[] {
   if (entities.length <= 1) return entities;
@@ -37,6 +43,29 @@ export function expandClosedEntities(entities: Entity[], tolerance: number): Ent
         out.push(e);
       } else {
         out.push(...splitCircle(e, uniq));
+      }
+      continue;
+    }
+    if (e.type === 'ARC') {
+      // Collect touches strictly INSIDE the arc body (excluding its endpoints).
+      const arcStart = normalizeAngle(e.startAngle);
+      const arcEnd = normalizeAngle(e.endAngle);
+      const angleTol = tolerance / Math.max(e.radius, 1e-9);
+      const interiorTouches: number[] = [];
+      for (const ep of openEndpoints) {
+        if (Math.abs(distance(ep.point, e.center) - e.radius) > tolerance) continue;
+        const a = normalizeAngle(angleOfPoint(e.center, ep.point));
+        // Skip if this touch is at (within angle-tolerance of) either arc endpoint.
+        if (angleClose(a, arcStart, angleTol) || angleClose(a, arcEnd, angleTol)) continue;
+        // Skip if outside the arc's swept range.
+        if (!angleInArc(a, arcStart, arcEnd, angleTol)) continue;
+        interiorTouches.push(a);
+      }
+      const uniq = uniqueByTolerance(interiorTouches, angleTol);
+      if (uniq.length === 0) {
+        out.push(e);
+      } else {
+        out.push(...splitArcAtInteriorTouches(e, uniq));
       }
       continue;
     }
@@ -121,6 +150,57 @@ function splitCircle(
     });
   }
   return arcs;
+}
+
+function angleClose(a: number, b: number, eps: number): boolean {
+  let d = Math.abs(a - b);
+  if (d > Math.PI) d = 2 * Math.PI - d;
+  return d <= eps;
+}
+
+/**
+ * Is angle `a` (normalised to [0, 2π)) inside the CCW arc from `start` to `end`?
+ * DXF arcs sweep CCW from startAngle to endAngle; wrap-around at 2π is allowed.
+ */
+function angleInArc(a: number, start: number, end: number, eps: number): boolean {
+  const sweep = end >= start ? end - start : end + 2 * Math.PI - start;
+  const offset = a >= start ? a - start : a + 2 * Math.PI - start;
+  return offset >= -eps && offset <= sweep + eps;
+}
+
+function splitArcAtInteriorTouches(
+  arc: Extract<Entity, { type: 'ARC' }>,
+  interiorAngles: number[],
+): Entity[] {
+  // Walk the arc CCW from startAngle to endAngle, cutting at each interior touch.
+  const start = arc.startAngle;
+  const end = arc.endAngle;
+  const sweep = end >= start ? end - start : end + 2 * Math.PI - start;
+
+  // Map each interior touch to its offset from startAngle (in [0, sweep]).
+  const offsets = interiorAngles
+    .map((a) => {
+      const offset = a >= start ? a - start : a + 2 * Math.PI - start;
+      // If somehow >= 2π, wrap back.
+      return ((offset % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+    })
+    .filter((o) => o > 0 && o < sweep)
+    .sort((a, b) => a - b);
+
+  const cutPoints: number[] = [0, ...offsets, sweep];
+  const out: Entity[] = [];
+  for (let i = 0; i < cutPoints.length - 1; i++) {
+    out.push({
+      id: `${arc.id}.a${i}`,
+      type: 'ARC',
+      layer: arc.layer,
+      center: arc.center,
+      radius: arc.radius,
+      startAngle: start + cutPoints[i],
+      endAngle: start + cutPoints[i + 1],
+    });
+  }
+  return out;
 }
 
 function splitClosedPolyline(
