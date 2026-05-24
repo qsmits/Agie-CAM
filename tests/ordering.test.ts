@@ -1,0 +1,90 @@
+import { describe, it, expect } from 'vitest';
+import { orderChain, type ChainResult } from '../src/chain/ordering';
+import type { Entity } from '../src/dxf/types';
+
+const line = (id: string, sx: number, sy: number, ex: number, ey: number): Entity => ({
+  id, type: 'LINE', layer: '0',
+  start: { x: sx, y: sy }, end: { x: ex, y: ey },
+});
+
+describe('orderChain - happy paths', () => {
+  it('handles single LINE as open chain', () => {
+    const r = orderChain([line('L1', 0, 0, 10, 0)], 0.01) as Extract<ChainResult, { kind: 'open' }>;
+    expect(r.kind).toBe('open');
+    expect(r.walk).toEqual([{ entityId: 'L1', reversed: false }]);
+  });
+
+  it('handles two end-to-end LINEs', () => {
+    const r = orderChain([
+      line('L1', 0, 0, 10, 0),
+      line('L2', 10, 0, 10, 10),
+    ], 0.01) as Extract<ChainResult, { kind: 'open' }>;
+    expect(r.kind).toBe('open');
+    expect(r.walk.length).toBe(2);
+  });
+
+  it('handles a closed square', () => {
+    const r = orderChain([
+      line('A', 0, 0, 10, 0),
+      line('B', 10, 0, 10, 10),
+      line('C', 10, 10, 0, 10),
+      line('D', 0, 10, 0, 0),
+    ], 0.01);
+    expect(r.kind).toBe('closed');
+  });
+
+  it('handles a chain that needs reversal (clicked out of order)', () => {
+    const r = orderChain([
+      line('L1', 0, 0, 10, 0),
+      line('L2', 20, 0, 10, 0),   // reversed direction; touches L1 at (10,0)
+    ], 0.01) as Extract<ChainResult, { kind: 'open' }>;
+    expect(r.kind).toBe('open');
+    expect(r.walk.length).toBe(2);
+  });
+});
+
+describe('orderChain - invalid', () => {
+  it('reports empty', () => {
+    const r = orderChain([], 0.01);
+    expect(r.kind).toBe('invalid');
+  });
+
+  it('reports disconnected pair', () => {
+    const r = orderChain([
+      line('A', 0, 0, 10, 0),
+      line('B', 100, 0, 110, 0),
+    ], 0.01) as Extract<ChainResult, { kind: 'invalid' }>;
+    expect(r.kind).toBe('invalid');
+    expect(r.reason).toMatch(/separate chains|disconnected/i);
+  });
+
+  it('reports a branch (Y-junction)', () => {
+    const r = orderChain([
+      line('A', 0, 0, 10, 0),
+      line('B', 10, 0, 20, 0),
+      line('C', 10, 0, 10, 10),   // branches at (10,0)
+    ], 0.01) as Extract<ChainResult, { kind: 'invalid' }>;
+    expect(r.kind).toBe('invalid');
+    expect(r.reason).toMatch(/branch/i);
+  });
+
+  it('reports near-miss with gap distance', () => {
+    const r = orderChain([
+      line('A', 0, 0, 10, 0),
+      line('B', 10.03, 0, 20, 0),   // 0.03 gap, tolerance 0.01
+    ], 0.01) as Extract<ChainResult, { kind: 'invalid' }>;
+    expect(r.kind).toBe('invalid');
+    expect(r.reason).toMatch(/gap.*0\.03/);
+  });
+});
+
+describe('orderChain - default start picker', () => {
+  it('open chain starts at lower-X degree-1 endpoint', () => {
+    const r = orderChain([
+      line('A', 5, 0, 0, 0),    // endpoints (5,0) and (0,0)
+      line('B', 5, 0, 10, 0),   // endpoints (5,0) and (10,0)
+    ], 0.01) as Extract<ChainResult, { kind: 'open' }>;
+    expect(r.kind).toBe('open');
+    expect(r.startPoint.x).toBeCloseTo(0);
+  });
+});
