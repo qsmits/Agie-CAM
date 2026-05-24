@@ -8,6 +8,9 @@
   import { parseDxf } from './dxf/parse';
   import { buildComponents } from './chain/components';
   import { distance, pointOnCircle } from './chain/geometry';
+  import { offsetWalk, wireRadiusFromThread, type OffsetSegment } from './chain/offset';
+  import { resolveCompSide } from './sbl/emit';
+  import { pieceStore } from './stores/piece.svelte';
   import type { Entity, Point } from './dxf/types';
 
   let entityColors = $derived.by(() => {
@@ -27,7 +30,21 @@
     };
     issuePoint?: Point;
     snapSource?: Point;
+    offsetSegs?: OffsetSegment[];
   } | null;
+
+  /** Shoelace signed area > 0 → CCW in math coords (DXF: Y up). */
+  function pointsCCW(points: Point[]): boolean {
+    let s = 0;
+    for (let i = 0; i < points.length; i++) {
+      const a = points[i];
+      const b = points[(i + 1) % points.length];
+      s += a.x * b.y - b.x * a.y;
+    }
+    return s > 0;
+  }
+
+  const SPARK_GAP_MM = 0.01;
 
   let activeOverlay = $derived.by((): ViewerOverlay => {
     const active = toolpathsStore.active();
@@ -66,10 +83,27 @@
       candidates = resolved.nodePoints;
     }
 
+    // Wire-offset preview: a dashed parallel of the chain at the right side
+    // and distance based on punch/die intent + chain direction + wire radius.
+    let offsetSegs: OffsetSegment[] | undefined;
+    if (active.cut.comp !== 'none') {
+      const ccw = resolved.kind === 'closed' && resolved.nodePoints.length >= 3
+        ? pointsCCW(resolved.nodePoints)
+        : true;
+      const sblSide = resolveCompSide(active.cut.comp, ccw);
+      const wireSide = sblSide === 'c_left' ? 'left'
+                     : sblSide === 'c_right' ? 'right'
+                     : 'none';
+      const dist = wireRadiusFromThread(pieceStore.setup.thread) + SPARK_GAP_MM;
+      const segs = offsetWalk(resolved.walk, wireSide, dist);
+      if (segs.length > 0) offsetSegs = segs;
+    }
+
     return {
       color: active.color,
       start: { point: resolved.startPoint, arrowTo, candidates },
       snapSource: snapSource?.point,
+      offsetSegs,
     };
   });
 

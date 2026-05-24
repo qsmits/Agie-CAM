@@ -5,6 +5,10 @@
 
   type Point = { x: number; y: number };
 
+  type OffsetSeg =
+    | { kind: 'line'; start: Point; end: Point }
+    | { kind: 'arc'; center: Point; radius: number; startAngle: number; endAngle: number; ccw: boolean };
+
   type Overlay = {
     color: string;
     start?: {
@@ -14,6 +18,7 @@
     };
     issuePoint?: Point;         // rendered as a red X when set
     snapSource?: Point;         // rendered as a yellow ring when set
+    offsetSegs?: OffsetSeg[];   // dashed wire-cut preview path
   } | null;
 
   type ClickModifiers = { shift: boolean; alt: boolean };
@@ -210,6 +215,33 @@
   {/each}
 
   {#if overlay}
+    {#if overlay.offsetSegs}
+      {#each overlay.offsetSegs as seg, i (i)}
+        {#if seg.kind === 'line'}
+          <line
+            x1={tx(seg.start.x)} y1={ty(seg.start.y)}
+            x2={tx(seg.end.x)}   y2={ty(seg.end.y)}
+            stroke={overlay.color} stroke-width="1.5"
+            stroke-dasharray="5 3" opacity="0.85"
+            pointer-events="none"
+          />
+        {:else}
+          {@const aStart = { x: seg.center.x + seg.radius * Math.cos(seg.startAngle), y: seg.center.y + seg.radius * Math.sin(seg.startAngle) }}
+          {@const aEnd   = { x: seg.center.x + seg.radius * Math.cos(seg.endAngle),   y: seg.center.y + seg.radius * Math.sin(seg.endAngle) }}
+          {@const _sweep0 = seg.endAngle - seg.startAngle}
+          {@const sweep = (_sweep0 % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI)}
+          {@const large = sweep > Math.PI ? 1 : 0}
+          <!-- DXF CCW (Y-up) becomes CW in SVG (Y-down): sweep flag 0 = CCW in world. -->
+          {@const sweepFlag = seg.ccw ? 0 : 1}
+          <path
+            d={`M ${tx(aStart.x)} ${ty(aStart.y)} A ${scale * seg.radius} ${scale * seg.radius} 0 ${large} ${sweepFlag} ${tx(aEnd.x)} ${ty(aEnd.y)}`}
+            stroke={overlay.color} stroke-width="1.5" fill="none"
+            stroke-dasharray="5 3" opacity="0.85"
+            pointer-events="none"
+          />
+        {/if}
+      {/each}
+    {/if}
     {#if overlay.start}
       {@const start = overlay.start}
       <!-- candidate start positions: hollow dots, click to pick -->
