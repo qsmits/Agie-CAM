@@ -165,7 +165,15 @@ The user can drag the handle to any other legal point. `direction: 'reverse'` fl
 
 ## G-code Emission
 
-The target format is defined exactly by `test for agie2.cfg` and `testprogramma.txt` in the project root.
+The target format is defined exactly by `reference/dxf2gcode-agie.cfg` and `reference/testprogramma.iso`. This format has been **cross-validated against `reference/NCNC2.FMT`** (the AGIE Easycut format spec for the Agiecut Evolution controller, pulled from the machine's hard-disk dump):
+
+- File extension `.iso` ✓ (`DGeo_ext$ = 'ISO'`)
+- `G02` = CW arc, `G03` = CCW arc ✓ (`arcclwC = 2`, `arccclwC = 3`)
+- `I, J` = center offset from arc start ✓ (`cenijV` builder)
+- Sequence numbers `N{n}` ✓ — the controller accepts arbitrary start + step (`seqstart`, `seqincr`); our friend's cfg picks N5/step-2, which is what we emit.
+- `M02` program end ✓ (`endcon1$` emits `M`+02 + terminator)
+- Coordinate width: the controller's native format is up to `m6p655` (≥6 integer + . + 5 fractional). Our friend's cfg uses the narrower 3 integer + . + 6 fractional → 10-char value field. **Our output is a valid subset of what the controller accepts.**
+- The controller also supports Z-axis (`fld19$/zF`), auxiliary G-codes (`auxGF`, for nested cutter-comp), and tool selection. v1 doesn't emit any of these — they are intentional v2 hooks once machining parameters are introduced.
 
 ### Per-file structure
 ```
@@ -299,9 +307,9 @@ agie-processor/
 
 ## Phase-2 Hooks (intentional, not implemented)
 
-- **`Toolpath.machining`** — per-toolpath height, material, erosion start, cutter-comp side, lead-in. Emitter checks for presence and wraps the contour accordingly.
+- **`Toolpath.machining`** — per-toolpath height, material, erosion start, cutter-comp side, lead-in. Emitter checks for presence and wraps the contour accordingly. Authoritative source: `reference/NCNC2.FMT` defines the controller's full field set (Z-axis = `zF`, auxiliary G-codes = `auxGF` for nested cutter-comp, tool select). The technology catalog dropdowns (materials, wire types, heights, roughness, tolerance, taper) come from `/VMI_DATA/CUT/TECHDB/MACHINES.INI` on the OS/2 dump.
 - **Sidecar persistence** — `{dxfBasename}.agie.json`.
 - **Preset library** — parse `.iso` files extracted from the OS/2 dump for material × thickness presets.
 - **Auto-grouping** — run chain ordering across all entities to suggest toolpaths.
 - **Electron packaging** — `electron-vite`, swap FS Access for Electron `dialog`/`fs`.
-- **OS/2 dump access** — the dump at `/Volumes/1TB SSD/agie691.315.dump` is a 40 GB raw disk image with a FAT16 active partition and an extended partition (not HPFS as initially assumed). Read on macOS via `hdiutil attach -nomount` and mount the FAT volumes. Separate utility, not part of the app.
+- **OS/2 dump access** — the dump at `/Volumes/1TB SSD/agie691.315.dump` is a 40 GB raw disk image with a FAT16 active partition and an extended partition (not HPFS as initially assumed). Read on macOS via `hdiutil attach -nomount -readonly -imagekey diskimage-class=CRawDiskImage`, then `mount -t msdos -r /dev/diskNsM /path`. **Verified accessible**: NCNC2.FMT and two sample machine programs were extracted into `reference/`; the technology catalog at `/VMI_DATA/CUT/TECHDB/MACHINES.INI` and 257 real `.iso` files at `/VMI_DATA/CUT/ISO_FILE/` are intact for v2 work.
