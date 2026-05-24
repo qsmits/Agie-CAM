@@ -62,19 +62,21 @@
         <button class="del" onclick={() => store.delete(t.id)} title="delete">×</button>
       </li>
       <li class="details" class:active={store.activeId === t.id}>
-        <span></span>
-        <label class="tol-label" title="Per-toolpath tolerance — bridges small gaps without editing the DXF. Blank = use global ({store.tolerance} mm).">
-          tol
-          <input
-            type="number" step="0.001" min="0.0001" max="10"
-            placeholder={store.tolerance.toString()}
-            value={t.toleranceOverride ?? ''}
-            onchange={(e) => {
-              const raw = (e.currentTarget as HTMLInputElement).value.trim();
-              const n = raw === '' ? null : Number(raw);
-              store.setToleranceOverride(t.id, n != null && Number.isFinite(n) && n > 0 ? n : null);
-            }}
-          /> mm
+        <label class="cut-field" title="Per-toolpath tolerance — bridges small gaps without editing the DXF. Blank = use global ({store.tolerance} mm).">
+          tolerance
+          <span class="with-unit">
+            <input
+              type="number" step="0.001" min="0.0001" max="10"
+              placeholder={store.tolerance.toString()}
+              value={t.toleranceOverride ?? ''}
+              onchange={(e) => {
+                const raw = (e.currentTarget as HTMLInputElement).value.trim();
+                const n = raw === '' ? null : Number(raw);
+                store.setToleranceOverride(t.id, n != null && Number.isFinite(n) && n > 0 ? n : null);
+              }}
+            />
+            <span class="unit">mm</span>
+          </span>
         </label>
         {#if s.suggestedTolerance != null}
           <button
@@ -85,7 +87,6 @@
         {/if}
       </li>
       <li class="details" class:active={store.activeId === t.id}>
-        <span></span>
         <label class="cut-field">
           cut
           <select bind:value={t.cut.cutType}>
@@ -103,12 +104,13 @@
         </label>
         <label class="cut-field" title="Pierce hole diameter.">
           pierce ⌀
-          <input type="number" step="0.1" min="0.1" bind:value={t.cut.pierceDiameter} /> mm
+          <span class="with-unit">
+            <input type="number" step="0.1" min="0.1" bind:value={t.cut.pierceDiameter} />
+            <span class="unit">mm</span>
+          </span>
         </label>
-        <span></span>
       </li>
       <li class="details" class:active={store.activeId === t.id}>
-        <span></span>
         <label class="cut-field" title="Pierce hole X (mm). Blank = use chain start. Cmd+click in viewer to place graphically.">
           pierce X
           <input
@@ -143,12 +145,9 @@
             title="Clear the explicit pierce coordinates and use the chain start instead."
             onclick={() => store.setPiercePoint(t.id, null)}
           >reset</button>
-        {:else}
-          <span></span>
         {/if}
       </li>
       <li class="details" class:active={store.activeId === t.id}>
-        <span></span>
         <label class="cut-field" title="Surface quality preset name">
           quality
           <select
@@ -169,7 +168,7 @@
             {/each}
           </select>
         </label>
-        <label class="cut-field cut-field-wide" title="Comma-separated quality parameters (editable for custom)">
+        <label class="cut-field params-field" title="Comma-separated quality parameters (editable for custom)">
           params
           <input type="text" bind:value={t.cut.quality.params} />
         </label>
@@ -186,18 +185,58 @@
   header { display: flex; align-items: center; gap: 1rem; }
   h2 { margin: 0; font-size: 1rem; }
   ul { list-style: none; padding: 0; margin: 1rem 0 0; }
-  li { display: grid; grid-template-columns: 12px auto auto 1fr 2rem auto auto auto; gap: 0.4rem; align-items: center; padding: 0.25rem 0; }
+
+  /* MAIN row: chip + radio + checkbox + name + count + status + find + delete */
+  li:not(.details) {
+    display: grid;
+    grid-template-columns: 12px auto auto 1fr 2rem auto auto auto;
+    gap: 0.4rem;
+    align-items: center;
+    padding: 0.25rem 0;
+  }
   li.active { background: rgba(0, 0, 0, 0.04); border-radius: 4px; padding-left: 4px; padding-right: 4px; margin-left: -4px; margin-right: -4px; }
-  li.details { padding-top: 0; padding-bottom: 0.5rem; }
-  .tol-label { grid-column: 2 / span 4; font-size: 0.8rem; color: #666; display: flex; align-items: center; gap: 0.3rem; }
-  .tol-label input { width: 5rem; padding: 0.1rem 0.25rem; }
-  .bridge { grid-column: 6 / span 3; font-size: 0.75rem; padding: 0.1rem 0.4rem; background: #e8f0ff; border: 1px solid #4a6fcc; color: #2a4fac; border-radius: 3px; cursor: pointer; justify-self: end; }
+
+  /* DETAIL rows: flex layout with equal-width fields, consistent indent */
+  li.details {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.5rem;
+    padding: 0.1rem 0 0.3rem 16px;   /* 16px ≈ chip width + initial gap */
+  }
+  li.details.active { padding-left: 20px; }
+
+  .cut-field {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex; flex-direction: column;
+    font-size: 0.7rem; color: #666; gap: 0.15rem;
+  }
+  .cut-field select, .cut-field input {
+    font-size: 0.8rem; padding: 0.15rem 0.3rem;
+    width: 100%; min-width: 0; box-sizing: border-box;
+  }
+  .params-field { flex: 3 1 0; }
+
+  /* Input + unit suffix (mm) as one combined field */
+  .with-unit { display: flex; align-items: center; gap: 0.25rem; }
+  .with-unit input { flex: 1; }
+  .unit { font-size: 0.75rem; color: #888; }
+
+  /* Action buttons appended at the end of detail rows */
+  .bridge {
+    flex: 0 0 auto; align-self: flex-end;
+    font-size: 0.75rem; padding: 0.2rem 0.5rem;
+    background: #e8f0ff; border: 1px solid #4a6fcc; color: #2a4fac;
+    border-radius: 3px; cursor: pointer;
+  }
   .bridge:hover { background: #4a6fcc; color: white; }
-  .cut-field { grid-column: span 2; display: flex; flex-direction: column; font-size: 0.75rem; color: #666; gap: 0.1rem; }
-  .cut-field-wide { grid-column: span 4; }
-  .pierce-reset { font-size: 0.7rem; padding: 0.1rem 0.4rem; background: #fff3e8; border: 1px solid #e8772a; color: #b85510; border-radius: 3px; cursor: pointer; align-self: end; }
+  .pierce-reset {
+    flex: 0 0 auto; align-self: flex-end;
+    font-size: 0.7rem; padding: 0.2rem 0.5rem;
+    background: #fff3e8; border: 1px solid #e8772a; color: #b85510;
+    border-radius: 3px; cursor: pointer;
+  }
   .pierce-reset:hover { background: #e8772a; color: white; }
-  .cut-field select, .cut-field input { font-size: 0.8rem; padding: 0.1rem 0.25rem; width: 100%; }
   .chip { width: 12px; height: 12px; border-radius: 2px; display: inline-block; }
   .name { width: 100%; }
   .count { text-align: right; font-variant-numeric: tabular-nums; color: #666; font-size: 0.85rem; }
