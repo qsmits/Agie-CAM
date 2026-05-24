@@ -80,10 +80,16 @@ export function parseDxf(filename: string, text: string): DxfDocument {
         const verts: PolylineVertex[] = (re.vertices ?? []).map((v) => ({
           x: v.x, y: v.y, ...(v.bulge ? { bulge: v.bulge } : {}),
         }));
+        // A polyline needs at least 3 vertices to enclose an area.  Sometimes
+        // CAD writes 2-vertex polylines with closed=true (effectively just a
+        // line marked as a degenerate loop) — treat those as open to avoid
+        // virtual-split producing duplicate back-and-forth sub-paths.
+        const declaredClosed = !!(re.shape ?? re.closed);
+        const closed = declaredClosed && verts.length >= 3;
         entities.push({
           id, type: re.type as 'LWPOLYLINE' | 'POLYLINE', layer,
           vertices: verts,
-          closed: !!(re.shape ?? re.closed),
+          closed,
         });
         break;
       }
