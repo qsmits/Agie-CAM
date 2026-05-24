@@ -11,6 +11,7 @@
   import { offsetWalk, wireRadiusFromThread, type OffsetSegment } from './chain/offset';
   import { resolveCompSide } from './sbl/emit';
   import { pieceStore } from './stores/piece.svelte';
+  import { sha256, loadSaved, applyProject, autoSave } from './io/project';
   import type { Entity, Point } from './dxf/types';
 
   let entityColors = $derived.by(() => {
@@ -287,11 +288,41 @@
     const f = e.dataTransfer?.files?.[0];
     if (f && f.name.toLowerCase().endsWith('.dxf')) {
       const text = await f.text();
-      documentStore.setDoc(parseDxf(f.name, text));
+      await loadDxfText(f.name, text);
+    }
+  }
+
+  /** Shared DXF-load path used by both Toolbar file picker and drop handler.
+   *  Hashes the DXF content and auto-restores any saved project for it. */
+  async function loadDxfText(name: string, text: string) {
+    const hash = await sha256(text);
+    documentStore.setDoc(parseDxf(name, text), hash);
+    const saved = loadSaved(hash);
+    if (saved) {
+      applyProject(saved);
+    } else {
       toolpathsStore.toolpaths = [];
       toolpathsStore.activeId = null;
     }
   }
+
+  // Auto-save every change to localStorage, keyed by the DXF's content hash.
+  $effect(() => {
+    const doc = documentStore.doc;
+    const hash = documentStore.hash;
+    if (!doc || !hash) return;
+    // Read these so Svelte tracks them as dependencies.
+    void pieceStore.setup.partName;
+    void pieceStore.setup.height;
+    void pieceStore.setup.material;
+    void pieceStore.setup.thread;
+    void pieceStore.setup.posX;
+    void pieceStore.setup.posY;
+    void toolpathsStore.tolerance;
+    void toolpathsStore.toolpaths;
+    // Use a microtask to debounce simultaneous writes from cascading effects.
+    queueMicrotask(() => autoSave(doc.filename, hash));
+  });
 </script>
 
 <svelte:window onkeydown={onKey} />

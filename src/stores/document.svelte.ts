@@ -2,7 +2,12 @@ import type { DxfDocument, Entity, Point } from '../dxf/types';
 
 class DocStore {
   doc = $state<DxfDocument | null>(null);
-  setDoc(d: DxfDocument | null) { this.doc = d; }
+  /** SHA-256 of the original DXF text — used as the persistence key. */
+  hash = $state<string | null>(null);
+  setDoc(d: DxfDocument | null, hash: string | null = null) {
+    this.doc = d;
+    this.hash = hash;
+  }
 
   /** Hard-delete an entity from the loaded document. Reload to restore. */
   deleteEntity(id: string) {

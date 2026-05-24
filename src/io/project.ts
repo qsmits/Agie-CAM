@@ -1,0 +1,109 @@
+import { pieceStore } from '../stores/piece.svelte';
+import { toolpathsStore, type Toolpath } from '../stores/toolpaths.svelte';
+import type { PieceSetup } from '../sbl/types';
+
+/** Wire format for persisted projects.  Bumped on breaking schema changes. */
+export const PROJECT_VERSION = 1;
+
+export type SerializedProject = {
+  version: typeof PROJECT_VERSION;
+  dxfFilename: string;
+  dxfHash: string;
+  piece: PieceSetup;
+  tolerance: number;
+  toolpaths: Toolpath[];
+};
+
+/** Hex SHA-256 of a string, using the browser Web Crypto API. */
+export async function sha256(text: string): Promise<string> {
+  const buf = new TextEncoder().encode(text);
+  const hash = await crypto.subtle.digest('SHA-256', buf);
+  return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+const STORAGE_PREFIX = 'agie-project:';
+
+function storageKey(hash: string): string {
+  return STORAGE_PREFIX + hash;
+}
+
+/** Snapshot current piece + toolpaths into a project blob. */
+export function serializeProject(dxfFilename: string, dxfHash: string): SerializedProject {
+  return {
+    version: PROJECT_VERSION,
+    dxfFilename,
+    dxfHash,
+    piece: { ...pieceStore.setup },
+    tolerance: toolpathsStore.tolerance,
+    // Deep-clone toolpaths so the stored snapshot is independent of mutation.
+    toolpaths: structuredClone($state.snapshot(toolpathsStore.toolpaths)) as Toolpath[],
+  };
+}
+
+/** Apply a project blob to the live stores.  Returns true on success. */
+export function applyProject(p: SerializedProject): boolean {
+  if (p.version !== PROJECT_VERSION) return false;
+  pieceStore.setup = { ...p.piece };
+  toolpathsStore.tolerance = p.tolerance;
+  toolpathsStore.toolpaths = structuredClone(p.toolpaths) as Toolpath[];
+  toolpathsStore.activeId = toolpathsStore.toolpaths[0]?.id ?? null;
+  return true;
+}
+
+/** Persist the current state to localStorage under the DXF's hash. */
+export function autoSave(dxfFilename: string, dxfHash: string): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    const blob = serializeProject(dxfFilename, dxfHash);
+    localStorage.setItem(storageKey(dxfHash), JSON.stringify(blob));
+  } catch {
+    // localStorage quota or serialization failure — fail silently; explicit
+    // Save-to-file still works.
+  }
+}
+
+/** Look up a saved project for a DXF by content hash.  Returns null if none. */
+export function loadSaved(dxfHash: string): SerializedProject | null {
+  if (typeof localStorage === 'undefined') return null;
+  const raw = localStorage.getItem(storageKey(dxfHash));
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as SerializedProject;
+    if (parsed.version !== PROJECT_VERSION) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/** Clear the saved project for this hash (no-op if none). */
+export function clearSaved(dxfHash: string): void {
+  if (typeof localStorage === 'undefined') return;
+  localStorage.removeItem(storageKey(dxfHash));
+}
+
+/** Trigger a download of the current project as a .agie.json file. */
+export function downloadProjectFile(dxfFilename: string, dxfHash: string): void {
+  const blob = serializeProject(dxfFilename, dxfHash);
+  const json = JSON.stringify(blob, null, 2);
+  const file = new Blob([json], { type: 'application/json' });
+  const url = URL.createObjectURL(file);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = dxfFilename.replace(/\.dxf$/i, '') + '.agie.json';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+/** Parse a project-file string and apply it.  Returns true on success. */
+export function loadProjectFromText(text: string): boolean {
+  try {
+    const parsed = JSON.parse(text) as SerializedProject;
+    if (parsed.version !== PROJECT_VERSION) return false;
+    return applyProject(parsed);
+  } catch {
+    return false;
+  }
+}
