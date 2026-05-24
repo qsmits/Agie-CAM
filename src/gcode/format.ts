@@ -8,7 +8,9 @@ const FRACTION_DIGITS = 6;
 export function formatValue(v: number): string {
   // Normalise -0 to 0 so we never emit "-0.000000".
   const n = Object.is(v, -0) ? 0 : v;
-  const s = n.toFixed(FRACTION_DIGITS);
+  let s = n.toFixed(FRACTION_DIGITS);
+  // Small negatives that round to zero ("-0.000000") become "0.000000".
+  if (s.startsWith('-') && parseFloat(s) === 0) s = s.slice(1);
   return s.length >= VALUE_WIDTH ? s : ' '.repeat(VALUE_WIDTH - s.length) + s;
 }
 
