@@ -6,7 +6,7 @@ export type WalkStep = { entityId: string; reversed: boolean };
 export type ChainResult =
   | { kind: 'open';    walk: WalkStep[]; startPoint: Point; endPoint: Point; nodePoints: Point[] }
   | { kind: 'closed';  walk: WalkStep[]; startPoint: Point; nodePoints: Point[] }
-  | { kind: 'invalid'; reason: string };
+  | { kind: 'invalid'; reason: string; point?: Point };
 
 // nodePoints contract:
 //   open:   length = walk.length + 1; [0]=start, [last]=end
@@ -163,12 +163,13 @@ export function orderChain(entities: Entity[], tolerance: number): ChainResult {
   }
   if (branchNodes.length > 0) {
     const p = nodePoint(branchNodes[0], buckets);
-    return { kind: 'invalid', reason: `selected entities branch at (${p.x.toFixed(3)}, ${p.y.toFixed(3)})` };
+    return { kind: 'invalid', reason: `selected entities branch at (${p.x.toFixed(3)}, ${p.y.toFixed(3)}) — right-click the offending entity to delete it, or shift+click to remove it from the toolpath`, point: p };
   }
   if (degree1.length !== 0 && degree1.length !== 2) {
     const gap = findNearestGap(degree1, buckets, tolerance);
     if (gap) {
-      return { kind: 'invalid', reason: `gap of ${gap.distance.toFixed(3)} mm between ${gap.a} and ${gap.b} — raise tolerance or fix in CAD` };
+      const ga = nodePoint(degree1[0], buckets);
+      return { kind: 'invalid', reason: `gap of ${gap.distance.toFixed(3)} mm between ${gap.a} and ${gap.b} — raise tolerance or fix in CAD`, point: ga };
     }
     return { kind: 'invalid', reason: `unexpected endpoint count (${degree1.length} loose ends)` };
   }

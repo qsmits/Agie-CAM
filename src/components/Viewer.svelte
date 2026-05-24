@@ -7,9 +7,12 @@
 
   type Overlay = {
     color: string;
-    startPoint: Point;
-    arrowTo?: Point;          // tip of the direction arrow (in world coords)
-    candidates: Point[];      // every legal start position the user can click
+    start?: {
+      point: Point;
+      arrowTo?: Point;          // tip of the direction arrow (in world coords)
+      candidates: Point[];      // every legal start position the user can click
+    };
+    issuePoint?: Point;         // rendered as a red X when set
   } | null;
 
   let { doc, toolpathColors = {}, overlay = null, onEntityClick, onEntityDelete, onStartPick }: {
@@ -182,28 +185,32 @@
   {/each}
 
   {#if overlay}
-    <!-- candidate start positions: hollow dots, click to pick -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    {#each overlay.candidates as p, i (i + ',' + p.x + ',' + p.y)}
+    {#if overlay.start}
+      {@const start = overlay.start}
+      <!-- candidate start positions: hollow dots, click to pick -->
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <!-- svelte-ignore a11y_click_events_have_key_events -->
+      {#each start.candidates as p, i (i + ',' + p.x + ',' + p.y)}
+        <circle
+          cx={tx(p.x)} cy={ty(p.y)} r="7"
+          fill="white" stroke={overlay.color} stroke-width="2"
+          class="candidate"
+          onclick={(e) => { e.stopPropagation(); onStartPick?.(p); }}
+        />
+      {/each}
+      <!-- current start: filled dot, no interaction -->
       <circle
-        cx={tx(p.x)} cy={ty(p.y)} r="7"
-        fill="white" stroke={overlay.color} stroke-width="2"
-        class="candidate"
-        onclick={(e) => { e.stopPropagation(); onStartPick?.(p); }}
+        cx={tx(start.point.x)} cy={ty(start.point.y)} r="6"
+        fill={overlay.color} stroke="white" stroke-width="2"
+        pointer-events="none"
       />
-    {/each}
-    <!-- current start: filled dot, no interaction -->
-    <circle
-      cx={tx(overlay.startPoint.x)} cy={ty(overlay.startPoint.y)} r="6"
-      fill={overlay.color} stroke="white" stroke-width="2"
-      pointer-events="none"
-    />
-    {#if overlay.arrowTo}
-      {@const sx = tx(overlay.startPoint.x)}
-      {@const sy = ty(overlay.startPoint.y)}
-      {@const ax = tx(overlay.arrowTo.x)}
-      {@const ay = ty(overlay.arrowTo.y)}
+    {/if}
+    {#if overlay.start?.arrowTo}
+      {@const start = overlay.start}
+      {@const sx = tx(start.point.x)}
+      {@const sy = ty(start.point.y)}
+      {@const ax = tx(start.arrowTo!.x)}
+      {@const ay = ty(start.arrowTo!.y)}
       {@const dx = ax - sx}
       {@const dy = ay - sy}
       {@const len = Math.hypot(dx, dy) || 1}
@@ -221,6 +228,14 @@
       <line x1={tipX} y1={tipY}
             x2={tipX - ux * 8 - uy * 5} y2={tipY - uy * 8 + ux * 5}
             stroke={overlay.color} stroke-width="2" pointer-events="none" />
+    {/if}
+    {#if overlay.issuePoint}
+      {@const ix = tx(overlay.issuePoint.x)}
+      {@const iy = ty(overlay.issuePoint.y)}
+      <!-- Red X marking the chain-validation issue (branch, gap, etc.) -->
+      <circle cx={ix} cy={iy} r="10" fill="none" stroke="crimson" stroke-width="2" pointer-events="none" />
+      <line x1={ix - 6} y1={iy - 6} x2={ix + 6} y2={iy + 6} stroke="crimson" stroke-width="2" pointer-events="none" />
+      <line x1={ix - 6} y1={iy + 6} x2={ix + 6} y2={iy - 6} stroke="crimson" stroke-width="2" pointer-events="none" />
     {/if}
   {/if}
 </svg>

@@ -27,7 +27,7 @@ export type ResolvedClosed = {
   circleStartAngle?: number;
 };
 
-export type ResolvedInvalid = { kind: 'invalid'; reason: string };
+export type ResolvedInvalid = { kind: 'invalid'; reason: string; point?: Point };
 
 export type ResolvedToolpath = ResolvedOpen | ResolvedClosed | ResolvedInvalid;
 

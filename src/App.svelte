@@ -18,16 +18,24 @@
 
   type ViewerOverlay = {
     color: string;
-    startPoint: Point;
-    arrowTo?: Point;
-    candidates: Point[];
+    start?: {
+      point: Point;
+      arrowTo?: Point;
+      candidates: Point[];
+    };
+    issuePoint?: Point;
   } | null;
 
   let activeOverlay = $derived.by((): ViewerOverlay => {
     const active = toolpathsStore.active();
     if (!active || active.entityIds.length === 0) return null;
     const resolved = toolpathsStore.resolveFull(active);
-    if (resolved.kind === 'invalid') return null;
+
+    if (resolved.kind === 'invalid') {
+      return resolved.point
+        ? { color: active.color, issuePoint: resolved.point }
+        : null;
+    }
 
     // Direction arrow: from start, pointing toward the next node (or, for a lone
     // CIRCLE, tangent to the circle in the cut direction).
@@ -35,8 +43,7 @@
     if (resolved.nodePoints.length >= 2) {
       arrowTo = resolved.nodePoints[1];
     } else if (resolved.kind === 'closed' && resolved.circleStartAngle !== undefined) {
-      // lone CIRCLE: tangent
-      const dir = resolved.walk[0]?.reversed ? -1 : 1; // CCW by default, CW if reversed
+      const dir = resolved.walk[0]?.reversed ? -1 : 1;
       const t = resolved.circleStartAngle + dir * Math.PI / 2;
       arrowTo = {
         x: resolved.startPoint.x + Math.cos(t),
@@ -44,10 +51,6 @@
       };
     }
 
-    // Candidate start points the user can click on:
-    // - open chain: both endpoints
-    // - closed chain: every node in the loop
-    // - lone CIRCLE: just the current start (clicking the circle itself is not yet wired up)
     let candidates: Point[] = [];
     if (resolved.kind === 'open') {
       candidates = [resolved.startPoint, resolved.endPoint];
@@ -55,7 +58,10 @@
       candidates = resolved.nodePoints;
     }
 
-    return { color: active.color, startPoint: resolved.startPoint, arrowTo, candidates };
+    return {
+      color: active.color,
+      start: { point: resolved.startPoint, arrowTo, candidates },
+    };
   });
 
   // Cached component lookup — rebuilt when the document or tolerance changes.
