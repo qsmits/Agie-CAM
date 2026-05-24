@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import type { DxfDocument, Entity } from '../dxf/types';
   import { pointOnCircle, bulgeToArc } from '../chain/geometry';
 
@@ -39,22 +40,21 @@
   // Attach wheel listener imperatively with { passive: false } so we can
   // preventDefault — Svelte 5's inline onwheel is passive, which silently
   // drops the preventDefault and lets the parent pane scroll instead.
-  let svgEl: SVGSVGElement | null = $state(null);
-  $effect(() => {
-    const el = svgEl;
-    if (!el) return;
+  let svgEl: SVGSVGElement;
+  onMount(() => {
     const handler = (e: WheelEvent) => {
       e.preventDefault();
+      e.stopPropagation();
       const factor = Math.exp(-e.deltaY * 0.001);
-      const rect = el.getBoundingClientRect();
+      const rect = svgEl.getBoundingClientRect();
       const sx = e.clientX - rect.left;
       const sy = e.clientY - rect.top;
       panX = sx - (sx - panX) * factor;
       panY = sy - (sy - panY) * factor;
       scale *= factor;
     };
-    el.addEventListener('wheel', handler, { passive: false });
-    return () => el.removeEventListener('wheel', handler);
+    svgEl.addEventListener('wheel', handler, { passive: false });
+    return () => svgEl.removeEventListener('wheel', handler);
   });
 
   let space = $state(false);
@@ -205,7 +205,7 @@
 </svg>
 
 <style>
-  .viewer { background: #fafafa; border: 1px solid #ddd; touch-action: none; user-select: none; }
+  .viewer { background: #fafafa; border: 1px solid #ddd; touch-action: none; user-select: none; overscroll-behavior: contain; }
   .entity { cursor: pointer; }
   .entity:hover { stroke-width: 4; }
   .candidate { cursor: crosshair; }

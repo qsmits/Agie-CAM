@@ -179,7 +179,7 @@
   :global(body) { font-family: system-ui, sans-serif; }
   .root { height: 100vh; display: flex; flex-direction: column; }
   .layout { display: flex; flex: 1; min-height: 0; }
-  .viewer-pane { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 1rem; gap: 0.5rem; overflow: auto; }
+  .viewer-pane { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 1rem; gap: 0.5rem; overflow: hidden; overscroll-behavior: contain; }
   .empty { color: #888; font-size: 1.1rem; text-align: center; margin-top: 4rem; }
   .empty code { background: #eee; padding: 0 4px; border-radius: 3px; }
   .banner { background: #fff8e1; border: 1px solid #f0c46c; padding: 0.5rem 0.75rem; border-radius: 4px; color: #6b4d00; font-size: 0.9rem; }
