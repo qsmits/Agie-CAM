@@ -48,9 +48,19 @@ export function orderChain(entities: Entity[], tolerance: number): ChainResult {
 
   if (entities.length === 1) {
     const e = entities[0];
-    if (e.type === 'CIRCLE' || ((e.type === 'LWPOLYLINE' || e.type === 'POLYLINE') && e.closed)) {
-      // Lone closed entity placeholder; Task 9 sets the real startPoint.
-      return { kind: 'closed', walk: [{ entityId: e.id, reversed: false }], startPoint: { x: 0, y: 0 } };
+    if (e.type === 'CIRCLE') {
+      return {
+        kind: 'closed',
+        walk: [{ entityId: e.id, reversed: false }],
+        startPoint: pointOnCircle(e.center, e.radius, 0),
+      };
+    }
+    if ((e.type === 'LWPOLYLINE' || e.type === 'POLYLINE') && e.closed) {
+      return {
+        kind: 'closed',
+        walk: [{ entityId: e.id, reversed: false }],
+        startPoint: { x: e.vertices[0].x, y: e.vertices[0].y },
+      };
     }
   }
 

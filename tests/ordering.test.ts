@@ -88,3 +88,24 @@ describe('orderChain - default start picker', () => {
     expect(r.startPoint.x).toBeCloseTo(0);
   });
 });
+
+describe('orderChain - lone closed entities', () => {
+  it('lone CIRCLE -> closed chain with startPoint at angle 0', () => {
+    const c: Entity = { id: 'C1', type: 'CIRCLE', layer: '0', center: { x: 5, y: 7 }, radius: 3 };
+    const r = orderChain([c], 0.01) as Extract<ChainResult, { kind: 'closed' }>;
+    expect(r.kind).toBe('closed');
+    expect(r.startPoint.x).toBeCloseTo(8);   // 5 + 3
+    expect(r.startPoint.y).toBeCloseTo(7);
+  });
+
+  it('lone closed POLYLINE -> closed chain with startPoint at vertex 0', () => {
+    const p: Entity = {
+      id: 'P1', type: 'LWPOLYLINE', layer: '0',
+      vertices: [{ x: 1, y: 2 }, { x: 3, y: 4 }, { x: 5, y: 0 }],
+      closed: true,
+    };
+    const r = orderChain([p], 0.01) as Extract<ChainResult, { kind: 'closed' }>;
+    expect(r.kind).toBe('closed');
+    expect(r.startPoint).toEqual({ x: 1, y: 2 });
+  });
+});
