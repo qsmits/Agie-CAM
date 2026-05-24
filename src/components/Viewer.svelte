@@ -36,16 +36,26 @@
     panY = viewH / 2 + scale * (min.y + max.y) / 2;
   });
 
-  function onWheel(e: WheelEvent) {
-    e.preventDefault();
-    const factor = Math.exp(-e.deltaY * 0.001);
-    const rect = (e.currentTarget as SVGElement).getBoundingClientRect();
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
-    panX = sx - (sx - panX) * factor;
-    panY = sy - (sy - panY) * factor;
-    scale *= factor;
-  }
+  // Attach wheel listener imperatively with { passive: false } so we can
+  // preventDefault — Svelte 5's inline onwheel is passive, which silently
+  // drops the preventDefault and lets the parent pane scroll instead.
+  let svgEl: SVGSVGElement | null = $state(null);
+  $effect(() => {
+    const el = svgEl;
+    if (!el) return;
+    const handler = (e: WheelEvent) => {
+      e.preventDefault();
+      const factor = Math.exp(-e.deltaY * 0.001);
+      const rect = el.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      panX = sx - (sx - panX) * factor;
+      panY = sy - (sy - panY) * factor;
+      scale *= factor;
+    };
+    el.addEventListener('wheel', handler, { passive: false });
+    return () => el.removeEventListener('wheel', handler);
+  });
 
   let space = $state(false);
   let dragging = $state(false);
@@ -55,10 +65,16 @@
   function onKeyUp(e: KeyboardEvent)   { if (e.code === 'Space') space = false; }
 
   function onPointerDown(e: PointerEvent) {
-    if (space || e.button === 1) {
+    const onBackground = (e.target as SVGElement)?.tagName?.toLowerCase() === 'svg';
+    // Pan triggers:
+    //  - middle-mouse anywhere
+    //  - space + any button
+    //  - left-button on empty SVG background (not on an entity)
+    if (e.button === 1 || space || (e.button === 0 && onBackground)) {
       dragging = true;
       dragStart = { x: e.clientX, y: e.clientY, panX, panY };
       (e.currentTarget as SVGElement).setPointerCapture(e.pointerId);
+      e.preventDefault();
     }
   }
   function onPointerMove(e: PointerEvent) {
@@ -111,10 +127,10 @@
 <svelte:window onkeydown={onKeyDown} onkeyup={onKeyUp} />
 
 <svg
+  bind:this={svgEl}
   class="viewer"
   width="800"
   height="600"
-  onwheel={onWheel}
   onpointerdown={onPointerDown}
   onpointermove={onPointerMove}
   onpointerup={onPointerUp}

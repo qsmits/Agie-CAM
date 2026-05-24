@@ -72,7 +72,16 @@
   .toolbar input[type=number] { width: 5rem; }
   .filename { font-variant-numeric: tabular-nums; color: #555; }
   .msg { color: #444; font-size: 0.9rem; flex: 1; min-width: 200px; }
-  .file { cursor: pointer; padding: 0.25rem 0.5rem; border: 1px solid #ccc; border-radius: 4px; background: white; }
+  .file {
+    cursor: pointer;
+    padding: 0.35rem 0.75rem;
+    border: 1px solid #6080d0;
+    border-radius: 4px;
+    background: #4a6fcc;
+    color: white;
+    font-weight: 500;
+  }
+  .file:hover { background: #3a5fbc; }
   .file input { display: none; }
   .tol input { padding: 0.1rem 0.25rem; }
   button { padding: 0.35rem 0.75rem; font-size: 0.95rem; cursor: pointer; }

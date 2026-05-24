@@ -158,6 +158,14 @@
           {onEntityClick}
           {onStartPick}
         />
+        <div class="hint">
+          <strong>click</strong> entity → pick up its connected chain ·
+          <strong>shift+click</strong> → toggle single entity ·
+          <strong>drag</strong> background or <strong>space+drag</strong> → pan ·
+          <strong>wheel</strong> → zoom ·
+          <strong>R</strong> → reverse direction ·
+          <strong>N</strong> → new toolpath
+        </div>
       {:else}
         <div class="empty">
           <p>Drop a <code>.dxf</code> file anywhere, or use <strong>Open DXF</strong>.</p>
@@ -175,4 +183,6 @@
   .empty { color: #888; font-size: 1.1rem; text-align: center; margin-top: 4rem; }
   .empty code { background: #eee; padding: 0 4px; border-radius: 3px; }
   .banner { background: #fff8e1; border: 1px solid #f0c46c; padding: 0.5rem 0.75rem; border-radius: 4px; color: #6b4d00; font-size: 0.9rem; }
+  .hint { font-size: 0.8rem; color: #777; margin-top: 0.5rem; text-align: center; }
+  .hint strong { color: #444; font-weight: 600; }
 </style>
