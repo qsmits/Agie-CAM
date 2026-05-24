@@ -11,7 +11,8 @@
   import { offsetWalk, wireRadiusFromThread, type OffsetSegment } from './chain/offset';
   import { resolveCompSide } from './sbl/emit';
   import { pieceStore } from './stores/piece.svelte';
-  import { sha256, loadSaved, applyProject, autoSave } from './io/project';
+  import { autoSave } from './io/project';
+  import { loadDxfFromText } from './io/load-dxf';
   import type { Entity, Point } from './dxf/types';
 
   let entityColors = $derived.by(() => {
@@ -288,21 +289,7 @@
     const f = e.dataTransfer?.files?.[0];
     if (f && f.name.toLowerCase().endsWith('.dxf')) {
       const text = await f.text();
-      await loadDxfText(f.name, text);
-    }
-  }
-
-  /** Shared DXF-load path used by both Toolbar file picker and drop handler.
-   *  Hashes the DXF content and auto-restores any saved project for it. */
-  async function loadDxfText(name: string, text: string) {
-    const hash = await sha256(text);
-    documentStore.setDoc(parseDxf(name, text), hash);
-    const saved = loadSaved(hash);
-    if (saved) {
-      applyProject(saved);
-    } else {
-      toolpathsStore.toolpaths = [];
-      toolpathsStore.activeId = null;
+      await loadDxfFromText(f.name, text);
     }
   }
 

@@ -73,6 +73,21 @@ export function buildComponents(entities: Entity[], tolerance: number): (entityI
   };
 }
 
+/** Return every connected component as an array of entity IDs.  Entities
+ *  with no connections appear as singleton arrays. */
+export function allComponents(entities: Entity[], tolerance: number): string[][] {
+  const lookup = buildComponents(entities, tolerance);
+  const seen = new Set<string>();
+  const groups: string[][] = [];
+  for (const e of entities) {
+    if (seen.has(e.id)) continue;
+    const ids = lookup(e.id);
+    for (const id of ids) seen.add(id);
+    groups.push(ids);
+  }
+  return groups;
+}
+
 function isClosed(e: Entity): boolean {
   if (e.type === 'CIRCLE') return true;
   if ((e.type === 'LWPOLYLINE' || e.type === 'POLYLINE') && e.closed) return true;

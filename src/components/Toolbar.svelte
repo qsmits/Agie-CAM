@@ -1,9 +1,9 @@
 <script lang="ts">
   import { documentStore } from '../stores/document.svelte';
   import { toolpathsStore } from '../stores/toolpaths.svelte';
-  import { parseDxf } from '../dxf/parse';
   import { exportToolpaths } from '../io/export';
-  import { sha256, loadSaved, applyProject, downloadProjectFile, loadProjectFromText, clearSaved } from '../io/project';
+  import { downloadProjectFile, loadProjectFromText, clearSaved } from '../io/project';
+  import { loadDxfFromText } from '../io/load-dxf';
   import HelpDialog from './HelpDialog.svelte';
 
   let busy = $state(false);
@@ -16,16 +16,12 @@
     message = null;
     try {
       const text = await file.text();
-      const hash = await sha256(text);
-      documentStore.setDoc(parseDxf(file.name, text), hash);
-      const saved = loadSaved(hash);
-      if (saved) {
-        applyProject(saved);
-        message = 'Restored previous project from browser storage.';
-      } else {
-        toolpathsStore.toolpaths = [];
-        toolpathsStore.activeId = null;
-      }
+      const result = await loadDxfFromText(file.name, text);
+      message = result.restored
+        ? 'Restored previous project from browser storage.'
+        : result.autoGrouped > 0
+          ? `Auto-grouped into ${result.autoGrouped} toolpath${result.autoGrouped === 1 ? '' : 's'}.`
+          : null;
     } catch (e) {
       message = `Failed to load: ${e instanceof Error ? e.message : String(e)}`;
     } finally {
