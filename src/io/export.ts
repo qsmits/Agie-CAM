@@ -21,24 +21,19 @@ function buildFiles(
   const named = allocateFilenames(doc.filename, toolpaths.map((t) => ({ id: t.id, name: t.name })));
 
   for (const t of toolpaths) {
-    const chain = toolpathsStore.resolve(t);
-    if (chain.kind === 'invalid') {
-      errors.push({ toolpath: t.name || t.id, reason: chain.reason });
+    const resolved = toolpathsStore.resolveFull(t);
+    if (resolved.kind === 'invalid') {
+      errors.push({ toolpath: t.name || t.id, reason: resolved.reason });
       continue;
     }
-    const ordered = chain.walk.map((s) => ({
+    const ordered = resolved.walk.map((s) => ({
       entity: doc.entities.find((e) => e.id === s.entityId)!,
       reversed: s.reversed,
     }));
-    let startPoint = chain.startPoint;
-    if (t.direction === 'reverse') {
-      ordered.reverse();
-      for (const o of ordered) o.reversed = !o.reversed;
-      // For open chains the end becomes the new start.
-      if (chain.kind === 'open') startPoint = chain.endPoint;
-    }
-    const moves = emitMoves(ordered);
-    const text = emitFile({ start: startPoint, moves });
+    const moves = emitMoves(ordered, {
+      circleStartAngle: resolved.kind === 'closed' ? resolved.circleStartAngle : undefined,
+    });
+    const text = emitFile({ start: resolved.startPoint, moves });
     const fn = named.find((n) => n.id === t.id)!.filename;
     out.set(fn, text);
   }

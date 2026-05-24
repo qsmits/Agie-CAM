@@ -1,11 +1,22 @@
 <script lang="ts">
   import type { DxfDocument, Entity } from '../dxf/types';
-  import { pointOnCircle } from '../chain/geometry';
+  import { pointOnCircle, bulgeToArc } from '../chain/geometry';
 
-  let { doc, toolpathColors = {}, onEntityClick }: {
+  type Point = { x: number; y: number };
+
+  type Overlay = {
+    color: string;
+    startPoint: Point;
+    arrowTo?: Point;          // tip of the direction arrow (in world coords)
+    candidates: Point[];      // every legal start position the user can click
+  } | null;
+
+  let { doc, toolpathColors = {}, overlay = null, onEntityClick, onStartPick }: {
     doc: DxfDocument;
     toolpathColors?: Record<string, string>;
+    overlay?: Overlay;
     onEntityClick?: (entityId: string) => void;
+    onStartPick?: (p: Point) => void;
   } = $props();
 
   let scale = $state(1);
@@ -70,9 +81,26 @@
   }
 
   function polylinePath(e: Extract<Entity, { type: 'LWPOLYLINE' | 'POLYLINE' }>): string {
-    if (e.vertices.length === 0) return '';
-    const pts = e.vertices.map((v) => `${tx(v.x)},${ty(v.y)}`).join(' L ');
-    return `M ${pts}${e.closed ? ' Z' : ''}`;
+    const vs = e.vertices;
+    if (vs.length === 0) return '';
+    let d = `M ${tx(vs[0].x)} ${ty(vs[0].y)}`;
+    const segTo = (i: number, j: number) => {
+      const a = vs[i], b = vs[j];
+      const bulge = a.bulge ?? 0;
+      if (bulge === 0) {
+        d += ` L ${tx(b.x)} ${ty(b.y)}`;
+      } else {
+        const arc = bulgeToArc(a, b, bulge);
+        const r = scale * arc.radius;
+        const largeArc = Math.abs(bulge) > 1 ? 1 : 0;
+        // Y is flipped in screen space; CCW in world → CW in screen → SVG sweep flag 0
+        const sweep = arc.ccw ? 0 : 1;
+        d += ` A ${r} ${r} 0 ${largeArc} ${sweep} ${tx(b.x)} ${ty(b.y)}`;
+      }
+    };
+    for (let i = 0; i < vs.length - 1; i++) segTo(i, i + 1);
+    if (e.closed) segTo(vs.length - 1, 0);
+    return d;
   }
 
   function colorOf(id: string): string {
@@ -115,10 +143,55 @@
             onclick={() => onEntityClick?.(e.id)} class="entity" />
     {/if}
   {/each}
+
+  {#if overlay}
+    <!-- candidate start positions: hollow dots, click to pick -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
+    {#each overlay.candidates as p, i (i + ',' + p.x + ',' + p.y)}
+      <circle
+        cx={tx(p.x)} cy={ty(p.y)} r="7"
+        fill="white" stroke={overlay.color} stroke-width="2"
+        class="candidate"
+        onclick={(e) => { e.stopPropagation(); onStartPick?.(p); }}
+      />
+    {/each}
+    <!-- current start: filled dot, no interaction -->
+    <circle
+      cx={tx(overlay.startPoint.x)} cy={ty(overlay.startPoint.y)} r="6"
+      fill={overlay.color} stroke="white" stroke-width="2"
+      pointer-events="none"
+    />
+    {#if overlay.arrowTo}
+      {@const sx = tx(overlay.startPoint.x)}
+      {@const sy = ty(overlay.startPoint.y)}
+      {@const ax = tx(overlay.arrowTo.x)}
+      {@const ay = ty(overlay.arrowTo.y)}
+      {@const dx = ax - sx}
+      {@const dy = ay - sy}
+      {@const len = Math.hypot(dx, dy) || 1}
+      {@const ux = dx / len}
+      {@const uy = dy / len}
+      {@const tipLen = Math.min(40, Math.max(20, len * 0.4))}
+      {@const tipX = sx + ux * tipLen}
+      {@const tipY = sy + uy * tipLen}
+      <!-- shaft -->
+      <line x1={sx} y1={sy} x2={tipX} y2={tipY} stroke={overlay.color} stroke-width="2" pointer-events="none" />
+      <!-- arrowhead: two short lines at the tip -->
+      <line x1={tipX} y1={tipY}
+            x2={tipX - ux * 8 + uy * 5} y2={tipY - uy * 8 - ux * 5}
+            stroke={overlay.color} stroke-width="2" pointer-events="none" />
+      <line x1={tipX} y1={tipY}
+            x2={tipX - ux * 8 - uy * 5} y2={tipY - uy * 8 + ux * 5}
+            stroke={overlay.color} stroke-width="2" pointer-events="none" />
+    {/if}
+  {/if}
 </svg>
 
 <style>
   .viewer { background: #fafafa; border: 1px solid #ddd; touch-action: none; user-select: none; }
   .entity { cursor: pointer; }
   .entity:hover { stroke-width: 4; }
+  .candidate { cursor: crosshair; }
+  .candidate:hover { fill: #f0f0f0; }
 </style>

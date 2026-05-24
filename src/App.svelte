@@ -5,6 +5,7 @@
   import { documentStore } from './stores/document.svelte';
   import { toolpathsStore } from './stores/toolpaths.svelte';
   import { parseDxf } from './dxf/parse';
+  import type { Point } from './dxf/types';
 
   let entityColors = $derived.by(() => {
     const map: Record<string, string> = {};
@@ -14,9 +15,56 @@
     return map;
   });
 
+  type ViewerOverlay = {
+    color: string;
+    startPoint: Point;
+    arrowTo?: Point;
+    candidates: Point[];
+  } | null;
+
+  let activeOverlay = $derived.by((): ViewerOverlay => {
+    const active = toolpathsStore.active();
+    if (!active || active.entityIds.length === 0) return null;
+    const resolved = toolpathsStore.resolveFull(active);
+    if (resolved.kind === 'invalid') return null;
+
+    // Direction arrow: from start, pointing toward the next node (or, for a lone
+    // CIRCLE, tangent to the circle in the cut direction).
+    let arrowTo: Point | undefined;
+    if (resolved.nodePoints.length >= 2) {
+      arrowTo = resolved.nodePoints[1];
+    } else if (resolved.kind === 'closed' && resolved.circleStartAngle !== undefined) {
+      // lone CIRCLE: tangent
+      const dir = resolved.walk[0]?.reversed ? -1 : 1; // CCW by default, CW if reversed
+      const t = resolved.circleStartAngle + dir * Math.PI / 2;
+      arrowTo = {
+        x: resolved.startPoint.x + Math.cos(t),
+        y: resolved.startPoint.y + Math.sin(t),
+      };
+    }
+
+    // Candidate start points the user can click on:
+    // - open chain: both endpoints
+    // - closed chain: every node in the loop
+    // - lone CIRCLE: just the current start (clicking the circle itself is not yet wired up)
+    let candidates: Point[] = [];
+    if (resolved.kind === 'open') {
+      candidates = [resolved.startPoint, resolved.endPoint];
+    } else if (resolved.kind === 'closed') {
+      candidates = resolved.nodePoints;
+    }
+
+    return { color: active.color, startPoint: resolved.startPoint, arrowTo, candidates };
+  });
+
   function onEntityClick(entityId: string) {
     if (!toolpathsStore.active()) toolpathsStore.create();
     toolpathsStore.toggleEntity(entityId);
+  }
+
+  function onStartPick(p: Point) {
+    const active = toolpathsStore.active();
+    if (active) toolpathsStore.setStartOverride(active.id, p);
   }
 
   function onKey(e: KeyboardEvent) {
@@ -59,7 +107,13 @@
             Skipped: {skipped.map((s) => `${s.count}× ${s.type}`).join(', ')}
           </div>
         {/if}
-        <Viewer doc={documentStore.doc} toolpathColors={entityColors} {onEntityClick} />
+        <Viewer
+          doc={documentStore.doc}
+          toolpathColors={entityColors}
+          overlay={activeOverlay}
+          {onEntityClick}
+          {onStartPick}
+        />
       {:else}
         <div class="empty">
           <p>Drop a <code>.dxf</code> file anywhere, or use <strong>Open DXF</strong>.</p>

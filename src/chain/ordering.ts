@@ -4,9 +4,13 @@ import { distance, pointOnCircle } from './geometry';
 export type WalkStep = { entityId: string; reversed: boolean };
 
 export type ChainResult =
-  | { kind: 'open';    walk: WalkStep[]; startPoint: Point; endPoint: Point }
-  | { kind: 'closed';  walk: WalkStep[]; startPoint: Point }
+  | { kind: 'open';    walk: WalkStep[]; startPoint: Point; endPoint: Point; nodePoints: Point[] }
+  | { kind: 'closed';  walk: WalkStep[]; startPoint: Point; nodePoints: Point[] }
   | { kind: 'invalid'; reason: string };
+
+// nodePoints contract:
+//   open:   length = walk.length + 1; [0]=start, [last]=end
+//   closed: length = walk.length;     after [last] the walk loops to [0]
 
 type Endpoint = { entityId: string; which: 'first' | 'second'; point: Point };
 
@@ -49,17 +53,21 @@ export function orderChain(entities: Entity[], tolerance: number): ChainResult {
   if (entities.length === 1) {
     const e = entities[0];
     if (e.type === 'CIRCLE') {
+      const sp = pointOnCircle(e.center, e.radius, 0);
       return {
         kind: 'closed',
         walk: [{ entityId: e.id, reversed: false }],
-        startPoint: pointOnCircle(e.center, e.radius, 0),
+        startPoint: sp,
+        nodePoints: [sp],
       };
     }
     if ((e.type === 'LWPOLYLINE' || e.type === 'POLYLINE') && e.closed) {
+      const sp = { x: e.vertices[0].x, y: e.vertices[0].y };
       return {
         kind: 'closed',
         walk: [{ entityId: e.id, reversed: false }],
-        startPoint: { x: e.vertices[0].x, y: e.vertices[0].y },
+        startPoint: sp,
+        nodePoints: [sp],
       };
     }
   }
@@ -174,6 +182,7 @@ export function orderChain(entities: Entity[], tolerance: number): ChainResult {
 
   const walked = new Set<Edge>();
   const walk: WalkStep[] = [];
+  const nodePoints: Point[] = [nodePoint(startWalkNode, buckets)];
   let cur = startWalkNode;
   for (let i = 0; i < edges.length; i++) {
     const next = (adj.get(cur) ?? []).find(({ edge }) => !walked.has(edge));
@@ -182,12 +191,16 @@ export function orderChain(entities: Entity[], tolerance: number): ChainResult {
     const reversed = next.edge.secondNode === cur;
     walk.push({ entityId: next.edge.entityId, reversed });
     cur = next.node;
+    nodePoints.push(nodePoint(cur, buckets));
   }
 
-  const startPoint = nodePoint(startWalkNode, buckets);
-  if (isClosed) return { kind: 'closed', walk, startPoint };
-  const endPoint = nodePoint(cur, buckets);
-  return { kind: 'open', walk, startPoint, endPoint };
+  const startPoint = nodePoints[0];
+  if (isClosed) {
+    // For closed walks, the last nodePoint equals the first; drop it.
+    return { kind: 'closed', walk, startPoint, nodePoints: nodePoints.slice(0, -1) };
+  }
+  const endPoint = nodePoints[nodePoints.length - 1];
+  return { kind: 'open', walk, startPoint, endPoint, nodePoints };
 }
 
 function nodePoint(node: string, buckets: Map<string, Endpoint[]>): Point {

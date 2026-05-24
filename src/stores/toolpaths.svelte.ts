@@ -1,5 +1,7 @@
 import { orderChain, type ChainResult } from '../chain/ordering';
+import { resolveToolpath, type ResolvedToolpath } from '../chain/resolve';
 import { documentStore } from './document.svelte';
+import type { Point } from '../dxf/types';
 
 const PALETTE = [
   '#e6194B', '#3cb44b', '#4363d8', '#f58231',
@@ -7,16 +9,13 @@ const PALETTE = [
   '#469990', '#bfef45',
 ];
 
-export type StartHandle =
-  | { kind: 'endpoint'; entityId: string; which: 'first' | 'second' }
-  | { kind: 'angle';    entityId: string; angle: number };
-
 export type Toolpath = {
   id: string;
   name: string;
   color: string;
   entityIds: string[];
-  start: StartHandle | null;
+  /** Point picked by the user; resolver snaps to a legal start near it. */
+  startOverride: Point | null;
   direction: 'forward' | 'reverse';
   selectedForExport: boolean;
 };
@@ -50,11 +49,16 @@ class ToolpathsStore {
     const color = PALETTE[this.toolpaths.length % PALETTE.length];
     const t: Toolpath = {
       id: newId(), name: '', color,
-      entityIds: [], start: null, direction: 'forward', selectedForExport: true,
+      entityIds: [], startOverride: null, direction: 'forward', selectedForExport: true,
     };
     this.toolpaths.push(t);
     this.activeId = t.id;
     return t;
+  }
+
+  setStartOverride(id: string, p: Point | null) {
+    const t = this.toolpaths.find((x) => x.id === id);
+    if (t) t.startOverride = p;
   }
 
   delete(id: string) {
@@ -81,6 +85,18 @@ class ToolpathsStore {
     if (!doc) return { kind: 'invalid', reason: 'no document loaded' };
     const entities = doc.entities.filter((e) => t.entityIds.includes(e.id));
     return orderChain(entities, this.tolerance);
+  }
+
+  resolveFull(t: Toolpath): ResolvedToolpath {
+    const doc = documentStore.doc;
+    if (!doc) return { kind: 'invalid', reason: 'no document loaded' };
+    const entities = doc.entities.filter((e) => t.entityIds.includes(e.id));
+    return resolveToolpath({
+      entities,
+      tolerance: this.tolerance,
+      startOverride: t.startOverride ?? undefined,
+      direction: t.direction,
+    });
   }
 }
 
