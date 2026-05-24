@@ -23,13 +23,6 @@
 </script>
 
 <aside>
-  <!-- Defined once, before any input that references it. -->
-  <datalist id="quality-presets">
-    {#each PRESET_NAMES as n (n)}
-      <option value={n}>{n}</option>
-    {/each}
-  </datalist>
-
   <header>
     <h2>Toolpaths</h2>
     <button onclick={() => store.create()}>+ New</button>
@@ -115,18 +108,27 @@
       </li>
       <li class="details" class:active={store.activeId === t.id}>
         <span></span>
-        <label class="cut-field" title="Surface quality preset name (e.g. QN1, Ra07, Contour)">
+        <label class="cut-field" title="Surface quality preset name">
           quality
-          <input
-            type="text" list="quality-presets" bind:value={t.cut.quality.name}
+          <select
+            value={PRESET_NAMES.includes(t.cut.quality.name) ? t.cut.quality.name : ''}
             onchange={(e) => {
-              const v = (e.currentTarget as HTMLInputElement).value;
-              const preset = QUALITY_PRESETS[v];
-              if (preset) t.cut.quality.params = preset;
+              const v = (e.currentTarget as HTMLSelectElement).value;
+              if (v) {
+                t.cut.quality.name = v;
+                t.cut.quality.params = QUALITY_PRESETS[v];
+              }
             }}
-          />
+          >
+            {#if !PRESET_NAMES.includes(t.cut.quality.name)}
+              <option value="" disabled>(custom: {t.cut.quality.name})</option>
+            {/if}
+            {#each PRESET_NAMES as n (n)}
+              <option value={n}>{n}</option>
+            {/each}
+          </select>
         </label>
-        <label class="cut-field cut-field-wide" title="Comma-separated quality parameters">
+        <label class="cut-field cut-field-wide" title="Comma-separated quality parameters (editable for custom)">
           params
           <input type="text" bind:value={t.cut.quality.params} />
         </label>
