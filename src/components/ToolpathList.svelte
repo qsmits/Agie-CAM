@@ -94,7 +94,7 @@
           </select>
         </label>
         <label class="cut-field" title="Punch = keep inside (wire outside contour). Die = keep outside (wire inside). c_left/c_right are derived from contour direction.">
-          comp
+          punch/die
           <select bind:value={t.cut.comp}>
             <option value="none">none</option>
             <option value="punch">punch</option>
