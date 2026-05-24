@@ -23,6 +23,13 @@ export type Toolpath = {
   toleranceOverride: number | null;
   /** Machining params for the .SBL emitter. */
   cut: CutSetup;
+  /**
+   * Off-contour pierce hole position.  When null, the pierce hole is at the
+   * chain start (default).  When set, this is where the operator drills the
+   * starter hole; the machine auto-generates a lead-in from here to the chain
+   * start using its entry strategy.
+   */
+  piercePoint: Point | null;
 };
 
 let nextId = 1;
@@ -57,6 +64,7 @@ class ToolpathsStore {
       entityIds: [], startOverride: null, direction: 'forward', selectedForExport: true,
       toleranceOverride: null,
       cut: { ...DEFAULT_CUT },
+      piercePoint: null,
     };
     this.toolpaths.push(t);
     this.activeId = t.id;
@@ -66,6 +74,11 @@ class ToolpathsStore {
   setStartOverride(id: string, p: Point | null) {
     const t = this.toolpaths.find((x) => x.id === id);
     if (t) t.startOverride = p;
+  }
+
+  setPiercePoint(id: string, p: Point | null) {
+    const t = this.toolpaths.find((x) => x.id === id);
+    if (t) t.piercePoint = p;
   }
 
   setToleranceOverride(id: string, v: number | null) {

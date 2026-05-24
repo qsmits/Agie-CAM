@@ -101,10 +101,19 @@
             <option value="die">die</option>
           </select>
         </label>
-        <label class="cut-field">
+        <label class="cut-field" title="Pierce hole diameter. If the pierce hole is OFF the contour (Cmd+click in viewer), the button below will say 'reset'.">
           pierce ⌀
           <input type="number" step="0.1" min="0.1" bind:value={t.cut.pierceDiameter} /> mm
         </label>
+        {#if t.piercePoint}
+          <button
+            class="pierce-reset"
+            title="Pierce is off-contour. Click to clear and use the chain start instead."
+            onclick={() => store.setPiercePoint(t.id, null)}
+          >reset pierce</button>
+        {:else}
+          <span></span>
+        {/if}
       </li>
       <li class="details" class:active={store.activeId === t.id}>
         <span></span>
@@ -154,6 +163,8 @@
   .bridge:hover { background: #4a6fcc; color: white; }
   .cut-field { grid-column: span 2; display: flex; flex-direction: column; font-size: 0.75rem; color: #666; gap: 0.1rem; }
   .cut-field-wide { grid-column: span 4; }
+  .pierce-reset { font-size: 0.7rem; padding: 0.1rem 0.4rem; background: #fff3e8; border: 1px solid #e8772a; color: #b85510; border-radius: 3px; cursor: pointer; align-self: end; }
+  .pierce-reset:hover { background: #e8772a; color: white; }
   .cut-field select, .cut-field input { font-size: 0.8rem; padding: 0.1rem 0.25rem; width: 100%; }
   .chip { width: 12px; height: 12px; border-radius: 2px; display: inline-block; }
   .name { width: 100%; }

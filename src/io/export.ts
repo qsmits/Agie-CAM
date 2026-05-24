@@ -57,10 +57,13 @@ function buildFiles(
     const ccw = resolved.kind === 'closed' && resolved.nodePoints.length >= 3
       ? isCCW(resolved.nodePoints)
       : undefined;
+    // Effective pierce point: explicit override else chain start.  Both the
+    // .SBL start point and the drilling sheet reference this.
+    const piercePoint = t.piercePoint ?? resolved.startPoint;
     sblJobs.push({
       workName: fn.replace(/\.iso$/i, ''),
       cut: t.cut,
-      startPoint: resolved.startPoint,
+      startPoint: piercePoint,
       ccw,
     });
   }

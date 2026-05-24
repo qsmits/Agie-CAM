@@ -19,11 +19,12 @@
     issuePoint?: Point;         // rendered as a red X when set
     snapSource?: Point;         // rendered as a yellow ring when set
     offsetSegs?: OffsetSeg[];   // dashed wire-cut preview path
+    pierce?: { point: Point; diameter: number; isOffContour: boolean };
   } | null;
 
   type ClickModifiers = { shift: boolean; alt: boolean };
 
-  let { doc, toolpathColors = {}, overlay = null, focusTarget = null, onEntityClick, onEntityDelete, onStartPick }: {
+  let { doc, toolpathColors = {}, overlay = null, focusTarget = null, onEntityClick, onEntityDelete, onStartPick, onPiercePick }: {
     doc: DxfDocument;
     toolpathColors?: Record<string, string>;
     overlay?: Overlay;
@@ -32,6 +33,8 @@
     onEntityClick?: (entityId: string, mods: ClickModifiers, worldClick: Point) => void;
     onEntityDelete?: (entityId: string) => void;
     onStartPick?: (p: Point) => void;
+    /** Fired when Cmd/Ctrl+click hits the empty background. */
+    onPiercePick?: (p: Point) => void;
   } = $props();
 
   function screenToWorld(sx: number, sy: number): Point {
@@ -114,6 +117,15 @@
 
   function onPointerDown(e: PointerEvent) {
     const onBackground = (e.target as SVGElement)?.tagName?.toLowerCase() === 'svg';
+    // Cmd/Ctrl + click on background = set pierce point (consumes the click).
+    if (e.button === 0 && onBackground && (e.metaKey || e.ctrlKey)) {
+      const rect = svgEl.getBoundingClientRect();
+      const wp = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+      onPiercePick?.(wp);
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
     // Pan triggers:
     //  - middle-mouse anywhere
     //  - space + any button
@@ -285,6 +297,28 @@
       <line x1={tipX} y1={tipY}
             x2={tipX - ux * 8 - uy * 5} y2={tipY - uy * 8 + ux * 5}
             stroke={overlay.color} stroke-width="2" pointer-events="none" />
+    {/if}
+    {#if overlay.pierce}
+      {@const px = tx(overlay.pierce.point.x)}
+      {@const py = ty(overlay.pierce.point.y)}
+      {@const pr = Math.max(3, scale * overlay.pierce.diameter / 2)}
+      <!-- Pierce hole: orange/black circle drawn at scaled diameter.  Solid
+           border when off-contour (operator-placed); dashed when default
+           (= chain start, no override). -->
+      <circle
+        cx={px} cy={py} r={pr}
+        fill="none"
+        stroke={overlay.pierce.isOffContour ? '#e8772a' : '#c89058'}
+        stroke-width="2"
+        stroke-dasharray={overlay.pierce.isOffContour ? '' : '3 2'}
+        pointer-events="none"
+      />
+      <line x1={px - pr - 3} y1={py} x2={px + pr + 3} y2={py}
+            stroke={overlay.pierce.isOffContour ? '#e8772a' : '#c89058'}
+            stroke-width="1" pointer-events="none" />
+      <line x1={px} y1={py - pr - 3} x2={px} y2={py + pr + 3}
+            stroke={overlay.pierce.isOffContour ? '#e8772a' : '#c89058'}
+            stroke-width="1" pointer-events="none" />
     {/if}
     {#if overlay.snapSource}
       {@const ssx = tx(overlay.snapSource.x)}

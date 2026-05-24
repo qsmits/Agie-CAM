@@ -31,6 +31,7 @@
     issuePoint?: Point;
     snapSource?: Point;
     offsetSegs?: OffsetSegment[];
+    pierce?: { point: Point; diameter: number; isOffContour: boolean };
   } | null;
 
   /** Shoelace signed area > 0 → CCW in math coords (DXF: Y up). */
@@ -99,11 +100,20 @@
       if (segs.length > 0) offsetSegs = segs;
     }
 
+    // Effective pierce point: explicit override else chain start.
+    const piercePoint = active.piercePoint ?? resolved.startPoint;
+    const pierce = {
+      point: piercePoint,
+      diameter: active.cut.pierceDiameter,
+      isOffContour: !!active.piercePoint,
+    };
+
     return {
       color: active.color,
       start: { point: resolved.startPoint, arrowTo, candidates },
       snapSource: snapSource?.point,
       offsetSegs,
+      pierce,
     };
   });
 
@@ -158,6 +168,11 @@
   function onStartPick(p: Point) {
     const active = toolpathsStore.active();
     if (active) toolpathsStore.setStartOverride(active.id, p);
+  }
+
+  function onPiercePick(p: Point) {
+    const active = toolpathsStore.active();
+    if (active) toolpathsStore.setPiercePoint(active.id, p);
   }
 
   function onEntityDelete(entityId: string) {
@@ -308,13 +323,15 @@
           onEntityClick={onEntityClickWithModifiers}
           {onEntityDelete}
           {onStartPick}
+          {onPiercePick}
         />
         <div class="hint">
           <strong>click</strong> entity → pick up its connected chain ·
           <strong>shift+click</strong> → toggle single entity ·
-          <strong>alt+click</strong> twice → snap one endpoint onto another (LINE/POLYLINE only) ·
-          <strong>right-click</strong> entity → delete (reload DXF to restore) ·
-          <strong>drag</strong> background or <strong>space+drag</strong> → pan ·
+          <strong>alt+click</strong> twice → snap endpoint ·
+          <strong>cmd+click</strong> background → set pierce hole off-contour ·
+          <strong>right-click</strong> entity → delete ·
+          <strong>drag</strong> background → pan ·
           <strong>wheel</strong> → zoom ·
           <strong>R</strong> → reverse · <strong>N</strong> → new toolpath ·
           <strong>Esc</strong> → cancel snap
