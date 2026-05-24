@@ -2,6 +2,7 @@ import JSZip from 'jszip';
 import { allocateFilenames } from '../gcode/filename';
 import { emitMoves, emitFile } from '../gcode/emit';
 import { emitSbl } from '../sbl/emit';
+import { generatePierceSheet } from './pierce-sheet';
 import type { SblJob } from '../sbl/types';
 import type { Toolpath } from '../stores/toolpaths.svelte';
 import { toolpathsStore } from '../stores/toolpaths.svelte';
@@ -65,11 +66,14 @@ function buildFiles(
   }
   if (errors.length) return { kind: 'invalid', errors };
 
-  // Generate the companion .SBL only when we have at least one valid toolpath.
+  // Generate the companion .SBL and the operator's pierce-hole drilling
+  // sheet only when we have at least one valid toolpath.
   if (sblJobs.length > 0) {
     const piece = pieceStore.setup;
     const sblText = emitSbl(piece, sblJobs);
     out.set(`${piece.partName}.SBL`, sblText);
+    const sheet = generatePierceSheet(piece, sblJobs);
+    out.set(`${piece.partName}-pierce-holes.txt`, sheet);
   }
   return out;
 }
