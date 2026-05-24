@@ -23,10 +23,15 @@
   let scale = $state(1);
   let panX = $state(0);
   let panY = $state(0);
+  let fittedFor = $state<string | null>(null);
 
   $effect(() => {
-    // re-fit when the filename changes (i.e. new DXF loaded)
-    void doc.filename;
+    // Fit to view ONLY when the document changes. Without this guard, every
+    // pan/zoom write triggers Svelte's reactive re-evaluation of the effect
+    // (because the proxy reads through doc are tracked) and the view snaps
+    // back to fit on every wheel tick.
+    if (doc.filename === fittedFor) return;
+    fittedFor = doc.filename;
     const { min, max } = doc.bounds;
     const w = max.x - min.x || 1;
     const h = max.y - min.y || 1;
