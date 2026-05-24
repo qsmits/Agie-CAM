@@ -15,7 +15,7 @@
     doc: DxfDocument;
     toolpathColors?: Record<string, string>;
     overlay?: Overlay;
-    onEntityClick?: (entityId: string) => void;
+    onEntityClick?: (entityId: string, shiftKey: boolean) => void;
     onStartPick?: (p: Point) => void;
   } = $props();
 
@@ -128,19 +128,19 @@
         x1={tx(e.start.x)} y1={ty(e.start.y)}
         x2={tx(e.end.x)}   y2={ty(e.end.y)}
         stroke={colorOf(e.id)} stroke-width="2"
-        onclick={() => onEntityClick?.(e.id)}
+        onclick={(evt: MouseEvent) => onEntityClick?.(e.id, evt.shiftKey)}
         class="entity"
       />
     {:else if e.type === 'ARC'}
       <path d={arcPath(e)} stroke={colorOf(e.id)} stroke-width="2" fill="none"
-            onclick={() => onEntityClick?.(e.id)} class="entity" />
+            onclick={(evt: MouseEvent) => onEntityClick?.(e.id, evt.shiftKey)} class="entity" />
     {:else if e.type === 'CIRCLE'}
       <circle cx={tx(e.center.x)} cy={ty(e.center.y)} r={scale * e.radius}
               stroke={colorOf(e.id)} stroke-width="2" fill="none"
-              onclick={() => onEntityClick?.(e.id)} class="entity" />
+              onclick={(evt: MouseEvent) => onEntityClick?.(e.id, evt.shiftKey)} class="entity" />
     {:else}
       <path d={polylinePath(e)} stroke={colorOf(e.id)} stroke-width="2" fill="none"
-            onclick={() => onEntityClick?.(e.id)} class="entity" />
+            onclick={(evt: MouseEvent) => onEntityClick?.(e.id, evt.shiftKey)} class="entity" />
     {/if}
   {/each}
 

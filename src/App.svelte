@@ -5,6 +5,7 @@
   import { documentStore } from './stores/document.svelte';
   import { toolpathsStore } from './stores/toolpaths.svelte';
   import { parseDxf } from './dxf/parse';
+  import { buildComponents } from './chain/components';
   import type { Point } from './dxf/types';
 
   let entityColors = $derived.by(() => {
@@ -57,9 +58,52 @@
     return { color: active.color, startPoint: resolved.startPoint, arrowTo, candidates };
   });
 
-  function onEntityClick(entityId: string) {
-    if (!toolpathsStore.active()) toolpathsStore.create();
-    toolpathsStore.toggleEntity(entityId);
+  // Cached component lookup — rebuilt when the document or tolerance changes.
+  let componentOf = $derived.by(() => {
+    const doc = documentStore.doc;
+    if (!doc) return (id: string) => [id];
+    return buildComponents(doc.entities, toolpathsStore.tolerance);
+  });
+
+  function onEntityClick(entityId: string, shiftKey: boolean) {
+    const doc = documentStore.doc;
+    if (!doc) return;
+
+    // Shift+click: legacy manual mode — toggle this one entity in active toolpath.
+    if (shiftKey) {
+      if (!toolpathsStore.active()) toolpathsStore.create();
+      toolpathsStore.toggleEntity(entityId);
+      return;
+    }
+
+    // Plain click: operate on the entity's connected component.
+    // 1) If already assigned, just activate that toolpath.
+    const existing = toolpathsStore.toolpaths.find((t) => t.entityIds.includes(entityId));
+    if (existing) {
+      toolpathsStore.activeId = existing.id;
+      return;
+    }
+
+    // 2) Find the unassigned subset of the connected component.
+    const fullComponent = componentOf(entityId);
+    const assigned = new Set(toolpathsStore.toolpaths.flatMap((t) => t.entityIds));
+    const newIds = fullComponent.filter((id) => !assigned.has(id));
+    if (newIds.length === 0) return;
+
+    // 3) If the active toolpath is non-empty and shares its component with this
+    //    one, add to active.  Otherwise create a new toolpath.
+    const active = toolpathsStore.active();
+    let target = active;
+    if (active && active.entityIds.length > 0) {
+      const activeComponent = new Set(componentOf(active.entityIds[0]));
+      const sameComponent = newIds.some((id) => activeComponent.has(id));
+      if (!sameComponent) target = toolpathsStore.create();
+    } else if (!active) {
+      target = toolpathsStore.create();
+    }
+    if (!target) target = toolpathsStore.create();
+    for (const id of newIds) target.entityIds.push(id);
+    toolpathsStore.activeId = target.id;
   }
 
   function onStartPick(p: Point) {
