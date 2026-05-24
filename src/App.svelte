@@ -214,6 +214,13 @@
     onEntityClick(entityId, mods.shift);
   }
 
+  // Focus target sent to the viewer when the user clicks "find" on an invalid toolpath.
+  let focusTarget = $state<Point | null>(null);
+  function onLocateIssue(p: Point) {
+    // New object reference each time so repeated clicks re-fire the viewer's pan effect.
+    focusTarget = { x: p.x, y: p.y };
+  }
+
   function onKey(e: KeyboardEvent) {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     if (e.key === 'Escape') { snapSource = null; e.preventDefault(); }
@@ -246,7 +253,7 @@
 >
   <Toolbar />
   <div class="layout">
-    <ToolpathList />
+    <ToolpathList {onLocateIssue} />
     <div class="viewer-pane">
       {#if documentStore.doc}
         {@const skipped = documentStore.doc.skipped}
@@ -259,6 +266,7 @@
           doc={documentStore.doc}
           toolpathColors={entityColors}
           overlay={activeOverlay}
+          {focusTarget}
           onEntityClick={onEntityClickWithModifiers}
           {onEntityDelete}
           {onStartPick}

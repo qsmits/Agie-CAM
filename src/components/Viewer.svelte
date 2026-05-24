@@ -18,10 +18,12 @@
 
   type ClickModifiers = { shift: boolean; alt: boolean };
 
-  let { doc, toolpathColors = {}, overlay = null, onEntityClick, onEntityDelete, onStartPick }: {
+  let { doc, toolpathColors = {}, overlay = null, focusTarget = null, onEntityClick, onEntityDelete, onStartPick }: {
     doc: DxfDocument;
     toolpathColors?: Record<string, string>;
     overlay?: Overlay;
+    /** When this changes to a non-null Point, pan the view to center it. */
+    focusTarget?: Point | null;
     onEntityClick?: (entityId: string, mods: ClickModifiers, worldClick: Point) => void;
     onEntityDelete?: (entityId: string) => void;
     onStartPick?: (p: Point) => void;
@@ -64,6 +66,18 @@
     scale = margin * Math.min(viewW / w, viewH / h);
     panX = viewW / 2 - scale * (min.x + max.x) / 2;
     panY = viewH / 2 + scale * (min.y + max.y) / 2;
+  });
+
+  // Pan-to-focus when focusTarget changes.  Doesn't change zoom.
+  let lastFocusKey = $state<string | null>(null);
+  $effect(() => {
+    if (!focusTarget) return;
+    const key = `${focusTarget.x.toFixed(6)},${focusTarget.y.toFixed(6)}`;
+    if (key === lastFocusKey) return;
+    lastFocusKey = key;
+    if (viewW === 0 || viewH === 0) return;
+    panX = viewW / 2 - scale * focusTarget.x;
+    panY = viewH / 2 + scale * focusTarget.y;
   });
 
   // Attach wheel listener imperatively with { passive: false } so we can
@@ -249,10 +263,11 @@
     {#if overlay.issuePoint}
       {@const ix = tx(overlay.issuePoint.x)}
       {@const iy = ty(overlay.issuePoint.y)}
-      <!-- Red X marking the chain-validation issue (branch, gap, etc.) -->
-      <circle cx={ix} cy={iy} r="10" fill="none" stroke="crimson" stroke-width="2" pointer-events="none" />
-      <line x1={ix - 6} y1={iy - 6} x2={ix + 6} y2={iy + 6} stroke="crimson" stroke-width="2" pointer-events="none" />
-      <line x1={ix - 6} y1={iy + 6} x2={ix + 6} y2={iy - 6} stroke="crimson" stroke-width="2" pointer-events="none" />
+      <!-- Red issue marker: animated halo + bullseye + X for high visibility. -->
+      <circle cx={ix} cy={iy} r="22" fill="none" stroke="crimson" stroke-width="2" opacity="0.5" class="issue-halo" pointer-events="none" />
+      <circle cx={ix} cy={iy} r="14" fill="rgba(220, 20, 60, 0.18)" stroke="crimson" stroke-width="2" pointer-events="none" />
+      <line x1={ix - 8} y1={iy - 8} x2={ix + 8} y2={iy + 8} stroke="crimson" stroke-width="3" pointer-events="none" />
+      <line x1={ix - 8} y1={iy + 8} x2={ix + 8} y2={iy - 8} stroke="crimson" stroke-width="3" pointer-events="none" />
     {/if}
   {/if}
 </svg>
@@ -265,4 +280,14 @@
   .entity:hover { stroke-width: 4; }
   .candidate { cursor: crosshair; }
   .candidate:hover { fill: #f0f0f0; }
+  .issue-halo {
+    animation: issuePulse 1.2s ease-in-out infinite;
+    transform-box: fill-box;
+    transform-origin: center;
+  }
+  @keyframes issuePulse {
+    0%   { opacity: 0.5; r: 22; }
+    50%  { opacity: 0.15; r: 34; }
+    100% { opacity: 0.5; r: 22; }
+  }
 </style>
