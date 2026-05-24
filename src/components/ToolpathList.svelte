@@ -5,14 +5,16 @@
 
   let { onLocateIssue }: { onLocateIssue?: (p: Point) => void } = $props();
 
-  type Status = { ok: boolean; label: string; reason?: string; issuePoint?: Point };
+  type Status = { ok: boolean; label: string; reason?: string; issuePoint?: Point; suggestedTolerance?: number };
 
   function statusOf(id: string): Status {
     const t = store.toolpaths.find((x) => x.id === id);
     if (!t) return { ok: false, label: 'gone' };
     if (t.entityIds.length === 0) return { ok: false, label: 'empty' };
     const r = store.resolve(t);
-    if (r.kind === 'invalid') return { ok: false, label: '⚠', reason: r.reason, issuePoint: r.point };
+    if (r.kind === 'invalid') {
+      return { ok: false, label: '⚠', reason: r.reason, issuePoint: r.point, suggestedTolerance: r.suggestedTolerance };
+    }
     return { ok: true, label: r.kind === 'closed' ? 'closed' : 'open' };
   }
 </script>
@@ -56,6 +58,29 @@
         {/if}
         <button class="del" onclick={() => store.delete(t.id)} title="delete">×</button>
       </li>
+      <li class="details" class:active={store.activeId === t.id}>
+        <span></span>
+        <label class="tol-label" title="Per-toolpath tolerance — bridges small gaps without editing the DXF. Blank = use global ({store.tolerance} mm).">
+          tol
+          <input
+            type="number" step="0.001" min="0.0001" max="10"
+            placeholder={store.tolerance.toString()}
+            value={t.toleranceOverride ?? ''}
+            onchange={(e) => {
+              const raw = (e.currentTarget as HTMLInputElement).value.trim();
+              const n = raw === '' ? null : Number(raw);
+              store.setToleranceOverride(t.id, n != null && Number.isFinite(n) && n > 0 ? n : null);
+            }}
+          /> mm
+        </label>
+        {#if s.suggestedTolerance != null}
+          <button
+            class="bridge"
+            title={`Set this toolpath's tolerance to ${s.suggestedTolerance.toFixed(3)} mm to bridge the gap without modifying the DXF`}
+            onclick={() => store.setToleranceOverride(t.id, Number(s.suggestedTolerance!.toFixed(4)))}
+          >bridge {s.suggestedTolerance.toFixed(3)}mm</button>
+        {/if}
+      </li>
     {/each}
   </ul>
   {#if store.toolpaths.length === 0}
@@ -70,6 +95,11 @@
   ul { list-style: none; padding: 0; margin: 1rem 0 0; }
   li { display: grid; grid-template-columns: 12px auto auto 1fr 2rem auto auto auto; gap: 0.4rem; align-items: center; padding: 0.25rem 0; }
   li.active { background: rgba(0, 0, 0, 0.04); border-radius: 4px; padding-left: 4px; padding-right: 4px; margin-left: -4px; margin-right: -4px; }
+  li.details { padding-top: 0; padding-bottom: 0.5rem; }
+  .tol-label { grid-column: 2 / span 4; font-size: 0.8rem; color: #666; display: flex; align-items: center; gap: 0.3rem; }
+  .tol-label input { width: 5rem; padding: 0.1rem 0.25rem; }
+  .bridge { grid-column: 6 / span 3; font-size: 0.75rem; padding: 0.1rem 0.4rem; background: #e8f0ff; border: 1px solid #4a6fcc; color: #2a4fac; border-radius: 3px; cursor: pointer; justify-self: end; }
+  .bridge:hover { background: #4a6fcc; color: white; }
   .chip { width: 12px; height: 12px; border-radius: 2px; display: inline-block; }
   .name { width: 100%; }
   .count { text-align: right; font-variant-numeric: tabular-nums; color: #666; font-size: 0.85rem; }

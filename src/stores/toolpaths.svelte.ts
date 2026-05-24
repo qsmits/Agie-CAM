@@ -18,6 +18,8 @@ export type Toolpath = {
   startOverride: Point | null;
   direction: 'forward' | 'reverse';
   selectedForExport: boolean;
+  /** Per-toolpath tolerance override.  When set, used instead of the global. */
+  toleranceOverride: number | null;
 };
 
 let nextId = 1;
@@ -50,6 +52,7 @@ class ToolpathsStore {
     const t: Toolpath = {
       id: newId(), name: '', color,
       entityIds: [], startOverride: null, direction: 'forward', selectedForExport: true,
+      toleranceOverride: null,
     };
     this.toolpaths.push(t);
     this.activeId = t.id;
@@ -59,6 +62,15 @@ class ToolpathsStore {
   setStartOverride(id: string, p: Point | null) {
     const t = this.toolpaths.find((x) => x.id === id);
     if (t) t.startOverride = p;
+  }
+
+  setToleranceOverride(id: string, v: number | null) {
+    const t = this.toolpaths.find((x) => x.id === id);
+    if (t) t.toleranceOverride = v;
+  }
+
+  effectiveTolerance(t: Toolpath): number {
+    return t.toleranceOverride ?? this.tolerance;
   }
 
   delete(id: string) {
@@ -84,7 +96,7 @@ class ToolpathsStore {
     const doc = documentStore.doc;
     if (!doc) return { kind: 'invalid', reason: 'no document loaded' };
     const entities = doc.entities.filter((e) => t.entityIds.includes(e.id));
-    return orderChain(entities, this.tolerance);
+    return orderChain(entities, this.effectiveTolerance(t));
   }
 
   resolveFull(t: Toolpath): ResolvedToolpath {
@@ -93,7 +105,7 @@ class ToolpathsStore {
     const entities = doc.entities.filter((e) => t.entityIds.includes(e.id));
     return resolveToolpath({
       entities,
-      tolerance: this.tolerance,
+      tolerance: this.effectiveTolerance(t),
       startOverride: t.startOverride ?? undefined,
       direction: t.direction,
     });
