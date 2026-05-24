@@ -24,6 +24,9 @@
   let panX = $state(0);
   let panY = $state(0);
   let fittedFor = $state<string | null>(null);
+  // Live container dimensions — bound from the wrapping div.
+  let viewW = $state(800);
+  let viewH = $state(600);
 
   $effect(() => {
     // Fit to view ONLY when the document changes. Without this guard, every
@@ -31,11 +34,11 @@
     // (because the proxy reads through doc are tracked) and the view snaps
     // back to fit on every wheel tick.
     if (doc.filename === fittedFor) return;
+    if (viewW === 0 || viewH === 0) return;     // wait for layout
     fittedFor = doc.filename;
     const { min, max } = doc.bounds;
     const w = max.x - min.x || 1;
     const h = max.y - min.y || 1;
-    const viewW = 800, viewH = 600;
     const margin = 0.9;
     scale = margin * Math.min(viewW / w, viewH / h);
     panX = viewW / 2 - scale * (min.x + max.x) / 2;
@@ -131,11 +134,12 @@
 
 <svelte:window onkeydown={onKeyDown} onkeyup={onKeyUp} />
 
+<div class="viewer-frame" bind:clientWidth={viewW} bind:clientHeight={viewH}>
 <svg
   bind:this={svgEl}
   class="viewer"
-  width="800"
-  height="600"
+  width={viewW}
+  height={viewH}
   onpointerdown={onPointerDown}
   onpointermove={onPointerMove}
   onpointerup={onPointerUp}
@@ -208,9 +212,11 @@
     {/if}
   {/if}
 </svg>
+</div>
 
 <style>
-  .viewer { background: #fafafa; border: 1px solid #ddd; touch-action: none; user-select: none; overscroll-behavior: contain; }
+  .viewer-frame { flex: 1; width: 100%; min-height: 0; display: block; }
+  .viewer { display: block; background: #fafafa; border: 1px solid #ddd; touch-action: none; user-select: none; overscroll-behavior: contain; }
   .entity { cursor: pointer; }
   .entity:hover { stroke-width: 4; }
   .candidate { cursor: crosshair; }
