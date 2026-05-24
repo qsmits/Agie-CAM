@@ -23,6 +23,13 @@
 </script>
 
 <aside>
+  <!-- Defined once, before any input that references it. -->
+  <datalist id="quality-presets">
+    {#each PRESET_NAMES as n (n)}
+      <option value={n}>{n}</option>
+    {/each}
+  </datalist>
+
   <header>
     <h2>Toolpaths</h2>
     <button onclick={() => store.create()}>+ New</button>
@@ -129,12 +136,6 @@
   {#if store.toolpaths.length === 0}
     <p class="hint">Click a DXF entity to create your first toolpath, or press <kbd>N</kbd>.</p>
   {/if}
-
-  <datalist id="quality-presets">
-    {#each PRESET_NAMES as n (n)}
-      <option value={n}></option>
-    {/each}
-  </datalist>
 </aside>
 
 <style>
