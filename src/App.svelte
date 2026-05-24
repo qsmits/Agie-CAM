@@ -6,7 +6,7 @@
   import { toolpathsStore } from './stores/toolpaths.svelte';
   import { parseDxf } from './dxf/parse';
   import { buildComponents } from './chain/components';
-  import { distance } from './chain/geometry';
+  import { distance, pointOnCircle } from './chain/geometry';
   import type { Entity, Point } from './dxf/types';
 
   let entityColors = $derived.by(() => {
@@ -136,9 +136,10 @@
 
   // Endpoint-snap (alt+click) tool state.
   type EndpointRef = { entityId: string; which: 'first' | 'second'; point: Point };
-  let snapSource: EndpointRef | null = $state(null);
+  let snapSource = $state<EndpointRef | null>(null);
 
-  function nearestSupportedEndpoint(e: Entity, near: Point): EndpointRef | null {
+  /** Nearest MOVABLE endpoint of an entity (LINE / open POLYLINE only). */
+  function nearestMovableEndpoint(e: Entity, near: Point): EndpointRef | null {
     if (e.type === 'LINE') {
       const dStart = distance(near, e.start);
       const dEnd = distance(near, e.end);
@@ -153,7 +154,30 @@
         ? { entityId: e.id, which: 'first', point: { x: first.x, y: first.y } }
         : { entityId: e.id, which: 'second', point: { x: last.x, y: last.y } };
     }
-    return null;   // ARC, CIRCLE, closed polyline
+    return null;
+  }
+
+  /** Nearest endpoint POSITION of any entity (LINE/POLYLINE/ARC). Just a snap target. */
+  function nearestEndpointTarget(e: Entity, near: Point): Point | null {
+    if (e.type === 'LINE') {
+      return distance(near, e.start) <= distance(near, e.end)
+        ? { x: e.start.x, y: e.start.y }
+        : { x: e.end.x, y: e.end.y };
+    }
+    if (e.type === 'ARC') {
+      const a = pointOnCircle(e.center, e.radius, e.startAngle);
+      const b = pointOnCircle(e.center, e.radius, e.endAngle);
+      return distance(near, a) <= distance(near, b) ? a : b;
+    }
+    if (e.type === 'LWPOLYLINE' || e.type === 'POLYLINE') {
+      if (e.closed) return null;
+      const first = e.vertices[0];
+      const last = e.vertices[e.vertices.length - 1];
+      return distance(near, first) <= distance(near, last)
+        ? { x: first.x, y: first.y }
+        : { x: last.x, y: last.y };
+    }
+    return null;   // CIRCLE — no natural endpoint
   }
 
   function handleAltClick(entityId: string, worldClick: Point) {
@@ -161,22 +185,24 @@
     if (!doc) return;
     const e = doc.entities.find((x) => x.id === entityId);
     if (!e) return;
-    const ep = nearestSupportedEndpoint(e, worldClick);
-    if (!ep) {
-      // ARC / CIRCLE / closed polyline endpoints can't be moved in v0.4.
-      return;
-    }
+
     if (!snapSource) {
+      // First click: need a MOVABLE endpoint (LINE or open POLYLINE).
+      const ep = nearestMovableEndpoint(e, worldClick);
+      if (!ep) return;   // ARC, CIRCLE, closed polyline — can't move these
       snapSource = ep;
       return;
     }
-    if (snapSource.entityId === ep.entityId && snapSource.which === ep.which) {
-      // Clicked the same endpoint — cancel.
+
+    // Second click: any entity's endpoint can serve as the target (including ARC).
+    const targetPos = nearestEndpointTarget(e, worldClick);
+    if (!targetPos) return;
+    // If user clicked the source endpoint itself, cancel.
+    if (distance(targetPos, snapSource.point) < 1e-9) {
       snapSource = null;
       return;
     }
-    // Snap source endpoint to target endpoint coordinates.
-    documentStore.moveEndpoint(snapSource.entityId, snapSource.which, ep.point);
+    documentStore.moveEndpoint(snapSource.entityId, snapSource.which, targetPos);
     snapSource = null;
   }
 
