@@ -1,5 +1,6 @@
 <script lang="ts">
   import Toolbar from './components/Toolbar.svelte';
+  import PieceSetup from './components/PieceSetup.svelte';
   import ToolpathList from './components/ToolpathList.svelte';
   import Viewer from './components/Viewer.svelte';
   import { documentStore } from './stores/document.svelte';
@@ -253,7 +254,10 @@
 >
   <Toolbar />
   <div class="layout">
-    <ToolpathList {onLocateIssue} />
+    <div class="sidebar">
+      <PieceSetup />
+      <ToolpathList {onLocateIssue} />
+    </div>
     <div class="viewer-pane">
       {#if documentStore.doc}
         {@const skipped = documentStore.doc.skipped}
@@ -294,6 +298,7 @@
   :global(body) { font-family: system-ui, sans-serif; }
   .root { height: 100vh; display: flex; flex-direction: column; }
   .layout { display: flex; flex: 1; min-height: 0; }
+  .sidebar { display: flex; flex-direction: column; min-width: 340px; max-width: 380px; overflow-y: auto; border-right: 1px solid #ddd; }
   .viewer-pane { flex: 1; display: flex; flex-direction: column; padding: 0.5rem; gap: 0.25rem; overflow: hidden; overscroll-behavior: contain; min-width: 0; }
   .empty { color: #888; font-size: 1.1rem; text-align: center; margin-top: 4rem; }
   .empty code { background: #eee; padding: 0 4px; border-radius: 3px; }

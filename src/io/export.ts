@@ -1,9 +1,12 @@
 import JSZip from 'jszip';
 import { allocateFilenames } from '../gcode/filename';
 import { emitMoves, emitFile } from '../gcode/emit';
+import { emitSbl } from '../sbl/emit';
+import type { SblJob } from '../sbl/types';
 import type { Toolpath } from '../stores/toolpaths.svelte';
 import { toolpathsStore } from '../stores/toolpaths.svelte';
 import { documentStore } from '../stores/document.svelte';
+import { pieceStore } from '../stores/piece.svelte';
 
 export type ExportResult =
   | { kind: 'success'; count: number }
@@ -20,21 +23,36 @@ function buildFiles(
   const out = new Map<string, string>();
   const named = allocateFilenames(doc.filename, toolpaths.map((t) => ({ id: t.id, name: t.name })));
 
+  const sblJobs: SblJob[] = [];
+
   for (const t of toolpaths) {
     const resolved = toolpathsStore.resolveFull(t);
     if (resolved.kind === 'invalid') {
       errors.push({ toolpath: t.name || t.id, reason: resolved.reason });
       continue;
     }
-    // resolved.walk includes the actual Entity (may be a synthetic split piece).
     const moves = emitMoves(resolved.walk, {
       circleStartAngle: resolved.kind === 'closed' ? resolved.circleStartAngle : undefined,
     });
     const text = emitFile({ start: resolved.startPoint, moves });
     const fn = named.find((n) => n.id === t.id)!.filename;
     out.set(fn, text);
+
+    // Collect for the SBL companion script.
+    sblJobs.push({
+      workName: fn.replace(/\.iso$/i, ''),
+      cut: t.cut,
+      startPoint: resolved.startPoint,
+    });
   }
   if (errors.length) return { kind: 'invalid', errors };
+
+  // Generate the companion .SBL only when we have at least one valid toolpath.
+  if (sblJobs.length > 0) {
+    const piece = pieceStore.setup;
+    const sblText = emitSbl(piece, sblJobs);
+    out.set(`${piece.partName}.SBL`, sblText);
+  }
   return out;
 }
 

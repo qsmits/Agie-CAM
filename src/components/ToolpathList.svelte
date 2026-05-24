@@ -81,6 +81,28 @@
           >bridge {s.suggestedTolerance.toFixed(3)}mm</button>
         {/if}
       </li>
+      <li class="details" class:active={store.activeId === t.id}>
+        <span></span>
+        <label class="cut-field">
+          cut
+          <select bind:value={t.cut.cutType}>
+            <option value="open_contour">open contour</option>
+            <option value="pocketing">pocket</option>
+          </select>
+        </label>
+        <label class="cut-field">
+          comp
+          <select bind:value={t.cut.punch}>
+            <option value="open">none (open)</option>
+            <option value="left">left (c_left)</option>
+            <option value="right">right (c_right)</option>
+          </select>
+        </label>
+        <label class="cut-field">
+          pierce ⌀
+          <input type="number" step="0.1" min="0.1" bind:value={t.cut.pierceDiameter} /> mm
+        </label>
+      </li>
     {/each}
   </ul>
   {#if store.toolpaths.length === 0}
@@ -89,7 +111,7 @@
 </aside>
 
 <style>
-  aside { border-right: 1px solid #ddd; padding: 1rem; min-width: 320px; max-width: 360px; }
+  aside { padding: 0.75rem 1rem; }
   header { display: flex; align-items: center; gap: 1rem; }
   h2 { margin: 0; font-size: 1rem; }
   ul { list-style: none; padding: 0; margin: 1rem 0 0; }
@@ -100,6 +122,8 @@
   .tol-label input { width: 5rem; padding: 0.1rem 0.25rem; }
   .bridge { grid-column: 6 / span 3; font-size: 0.75rem; padding: 0.1rem 0.4rem; background: #e8f0ff; border: 1px solid #4a6fcc; color: #2a4fac; border-radius: 3px; cursor: pointer; justify-self: end; }
   .bridge:hover { background: #4a6fcc; color: white; }
+  .cut-field { grid-column: span 2; display: flex; flex-direction: column; font-size: 0.75rem; color: #666; gap: 0.1rem; }
+  .cut-field select, .cut-field input { font-size: 0.8rem; padding: 0.1rem 0.25rem; }
   .chip { width: 12px; height: 12px; border-radius: 2px; display: inline-block; }
   .name { width: 100%; }
   .count { text-align: right; font-variant-numeric: tabular-nums; color: #666; font-size: 0.85rem; }

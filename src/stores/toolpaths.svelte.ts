@@ -1,6 +1,7 @@
 import { orderChain, type ChainResult } from '../chain/ordering';
 import { resolveToolpath, type ResolvedToolpath } from '../chain/resolve';
 import { documentStore } from './document.svelte';
+import { DEFAULT_CUT, type CutSetup } from '../sbl/types';
 import type { Point } from '../dxf/types';
 
 const PALETTE = [
@@ -20,6 +21,8 @@ export type Toolpath = {
   selectedForExport: boolean;
   /** Per-toolpath tolerance override.  When set, used instead of the global. */
   toleranceOverride: number | null;
+  /** Machining params for the .SBL emitter. */
+  cut: CutSetup;
 };
 
 let nextId = 1;
@@ -53,6 +56,7 @@ class ToolpathsStore {
       id: newId(), name: '', color,
       entityIds: [], startOverride: null, direction: 'forward', selectedForExport: true,
       toleranceOverride: null,
+      cut: { ...DEFAULT_CUT },
     };
     this.toolpaths.push(t);
     this.activeId = t.id;
