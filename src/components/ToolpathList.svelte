@@ -1,7 +1,10 @@
 <script lang="ts">
   import { toolpathsStore } from '../stores/toolpaths.svelte';
+  import { QUALITY_PRESETS } from '../sbl/types';
   import type { Point } from '../dxf/types';
   const store = toolpathsStore;
+
+  const PRESET_NAMES = Object.keys(QUALITY_PRESETS);
 
   let { onLocateIssue }: { onLocateIssue?: (p: Point) => void } = $props();
 
@@ -90,12 +93,12 @@
             <option value="pocketing">pocket</option>
           </select>
         </label>
-        <label class="cut-field">
+        <label class="cut-field" title="Punch = keep inside (wire outside contour). Die = keep outside (wire inside). c_left/c_right are derived from contour direction.">
           comp
-          <select bind:value={t.cut.punch}>
-            <option value="open">none (open)</option>
-            <option value="left">left (c_left)</option>
-            <option value="right">right (c_right)</option>
+          <select bind:value={t.cut.comp}>
+            <option value="none">none</option>
+            <option value="punch">punch</option>
+            <option value="die">die</option>
           </select>
         </label>
         <label class="cut-field">
@@ -103,11 +106,35 @@
           <input type="number" step="0.1" min="0.1" bind:value={t.cut.pierceDiameter} /> mm
         </label>
       </li>
+      <li class="details" class:active={store.activeId === t.id}>
+        <span></span>
+        <label class="cut-field" title="Surface quality preset name (e.g. QN1, Ra07, Contour)">
+          quality
+          <input
+            type="text" list="quality-presets" bind:value={t.cut.quality.name}
+            onchange={(e) => {
+              const v = (e.currentTarget as HTMLInputElement).value;
+              const preset = QUALITY_PRESETS[v];
+              if (preset) t.cut.quality.params = preset;
+            }}
+          />
+        </label>
+        <label class="cut-field cut-field-wide" title="Comma-separated quality parameters">
+          params
+          <input type="text" bind:value={t.cut.quality.params} />
+        </label>
+      </li>
     {/each}
   </ul>
   {#if store.toolpaths.length === 0}
     <p class="hint">Click a DXF entity to create your first toolpath, or press <kbd>N</kbd>.</p>
   {/if}
+
+  <datalist id="quality-presets">
+    {#each PRESET_NAMES as n (n)}
+      <option value={n}></option>
+    {/each}
+  </datalist>
 </aside>
 
 <style>
@@ -123,7 +150,8 @@
   .bridge { grid-column: 6 / span 3; font-size: 0.75rem; padding: 0.1rem 0.4rem; background: #e8f0ff; border: 1px solid #4a6fcc; color: #2a4fac; border-radius: 3px; cursor: pointer; justify-self: end; }
   .bridge:hover { background: #4a6fcc; color: white; }
   .cut-field { grid-column: span 2; display: flex; flex-direction: column; font-size: 0.75rem; color: #666; gap: 0.1rem; }
-  .cut-field select, .cut-field input { font-size: 0.8rem; padding: 0.1rem 0.25rem; }
+  .cut-field-wide { grid-column: span 4; }
+  .cut-field select, .cut-field input { font-size: 0.8rem; padding: 0.1rem 0.25rem; width: 100%; }
   .chip { width: 12px; height: 12px; border-radius: 2px; display: inline-block; }
   .name { width: 100%; }
   .count { text-align: right; font-variant-numeric: tabular-nums; color: #666; font-size: 0.85rem; }

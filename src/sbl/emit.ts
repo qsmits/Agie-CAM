@@ -49,13 +49,24 @@ function pieceAttr(lines: string[], key: string, value: string): void {
   lines.push(`   ok=JE_AttribObject(PIECE,SETATTR,je_piece,NULL,NULL,NULL,${key},"${value}",je_dim)`);
 }
 
+/** Map operator intent (punch/die/none) + traversal direction → SBL constant. */
+export function resolveCompSide(comp: 'punch' | 'die' | 'none', ccw?: boolean): 'c_left' | 'c_right' | 'c_open' {
+  if (comp === 'none') return 'c_open';
+  // CCW (interior on left of travel):  punch → wire outside → c_right; die → c_left.
+  // CW  (interior on right of travel): punch → wire outside → c_left;  die → c_right.
+  // Open chains (ccw undefined): default to the CCW interpretation; operator
+  // can flip in CAD by reversing chain direction (R key) if it's wrong.
+  const isCCW = ccw !== false;
+  if (comp === 'punch') return isCCW ? 'c_right' : 'c_left';
+  return isCCW ? 'c_left' : 'c_right';   // die
+}
+
 function emitJobSub(lines: string[], piece: PieceSetup, job: SblJob, subNum: number): void {
   const group = piece.partName;
   const work = job.workName;
   const label = job.cut.cutType === 'pocketing' ? 'POCKET' : 'OPEN CONTOUR';
-  const punch = job.cut.punch === 'left' ? 'c_left'
-              : job.cut.punch === 'right' ? 'c_right'
-              : 'c_open';
+  const punch = resolveCompSide(job.cut.comp, job.ccw);
+  const quality = job.cut.quality;
 
   lines.push(`sub Sub${subNum}`);
   lines.push('');
@@ -71,7 +82,7 @@ function emitJobSub(lines: string[], piece: PieceSetup, job: SblJob, subNum: num
   workAttr(lines, group, work, 'ID_PUNCH', punch, /* literalValue */ true);
   workAttr(lines, group, work, 'ID_WORKCOND', `"1"`);
   lines.push('');
-  lines.push(`   ok=JE_CreateQuality(je_piece,"QN1","0.04,1.50,1.00,F,F,F",je_q1)`);
+  lines.push(`   ok=JE_CreateQuality(je_piece,"${quality.name}","${quality.params}",je_q1)`);
   workAttr(lines, group, work, 'ID_QUALITY', 'je_q1', true);
   workAttr(lines, group, work, 'ID_THREAD', `"${piece.thread}"`);
   workAttr(lines, group, work, 'ID_ENTRYMODE', 'c_entlib', true);

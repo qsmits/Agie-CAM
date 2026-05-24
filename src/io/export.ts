@@ -7,6 +7,18 @@ import type { Toolpath } from '../stores/toolpaths.svelte';
 import { toolpathsStore } from '../stores/toolpaths.svelte';
 import { documentStore } from '../stores/document.svelte';
 import { pieceStore } from '../stores/piece.svelte';
+import type { Point } from '../dxf/types';
+
+/** Shoelace signed area; positive → CCW in math coords (Y up, as in DXF). */
+function isCCW(points: Point[]): boolean {
+  let s = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % points.length];
+    s += a.x * b.y - b.x * a.y;
+  }
+  return s > 0;
+}
 
 export type ExportResult =
   | { kind: 'success'; count: number }
@@ -38,11 +50,17 @@ function buildFiles(
     const fn = named.find((n) => n.id === t.id)!.filename;
     out.set(fn, text);
 
-    // Collect for the SBL companion script.
+    // Collect for the SBL companion script.  For closed chains, signed area
+    // of nodePoints tells us traversal direction (used to map punch/die →
+    // c_left/c_right).  Open chains leave ccw undefined.
+    const ccw = resolved.kind === 'closed' && resolved.nodePoints.length >= 3
+      ? isCCW(resolved.nodePoints)
+      : undefined;
     sblJobs.push({
       workName: fn.replace(/\.iso$/i, ''),
       cut: t.cut,
       startPoint: resolved.startPoint,
+      ccw,
     });
   }
   if (errors.length) return { kind: 'invalid', errors };
