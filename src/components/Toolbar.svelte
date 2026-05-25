@@ -146,6 +146,6 @@
   .help { width: 1.8rem; padding: 0.2rem; border-radius: 50%; font-weight: 600; color: #4a6fcc; border: 1px solid #4a6fcc; background: white; }
   .help:hover { background: #4a6fcc; color: white; }
   .divider { width: 1px; height: 1.5rem; background: #ccc; }
-  .project-btn { padding: 0.3rem 0.6rem; font-size: 0.85rem; background: white; border: 1px solid #aaa; border-radius: 3px; cursor: pointer; }
+  .project-btn { padding: 0.3rem 0.6rem; font-size: 0.85rem; background: white; color: #222; border: 1px solid #aaa; border-radius: 3px; cursor: pointer; }
   .project-btn:hover:not(:disabled) { background: #eee; }
 </style>

@@ -378,7 +378,7 @@
     font-size: 0.75rem; color: #444;
     pointer-events: none;
   }
-  .origin-btn { pointer-events: auto; font-size: 0.75rem; padding: 0.15rem 0.4rem; cursor: pointer; background: white; border: 1px solid #ccc; border-radius: 3px; }
+  .origin-btn { pointer-events: auto; font-size: 0.75rem; padding: 0.15rem 0.4rem; cursor: pointer; background: white; color: #222; border: 1px solid #ccc; border-radius: 3px; }
   .origin-btn:hover { background: #f0f0f0; }
   .readout { font-variant-numeric: tabular-nums; }
   .entity { cursor: pointer; }
