@@ -14,31 +14,43 @@
     { code: '0071', label: 'PKD' },
   ];
 
-  // Full wire/thread catalog from MACHINES.INI.  Sample SBLs always append
-  // the wire diameter (e.g. "Berco Cut 0.25"); these autocomplete the name
-  // and the user appends the diameter they're running.
-  const THREADS = [
-    'Cobra Cut A 0.25',
-    'Cobra Cut D 0.25',
-    'Berco Cut 0.25',
-    'Cobra Cut S 0.25',
-    'Tungsten 0.10',
-    'Molybden 0.10',
-    'CCW 0.25',
-    'SP Wire 0.25',
+  // Full wire/thread catalog from MACHINES.INI.  The SBL thread string is
+  // wire type + ' ' + diameter (e.g. "Berco Cut 0.25"); we compose it from
+  // two separate inputs.
+  const WIRE_TYPES = [
+    'Cobra Cut A',
+    'Cobra Cut D',
+    'Berco Cut',
+    'Cobra Cut S',
+    'Tungsten',
+    'Molybden',
+    'CCW',
+    'SP Wire',
   ];
 
   let p = $derived(pieceStore.setup);
+
+  function parseThread(s: string): { type: string; diameter: number } {
+    const m = s.match(/^(.*?)\s+(\d+(?:\.\d+)?)\s*$/);
+    if (m) return { type: m[1].trim(), diameter: parseFloat(m[2]) };
+    return { type: s.trim(), diameter: 0.25 };
+  }
+
+  // Derive wire type and diameter from the current p.thread string.
+  let parsed = $derived(parseThread(p.thread));
+  let wireType = $derived(parsed.type);
+  let wireDiameter = $derived(parsed.diameter);
+
+  function setWireType(t: string) {
+    p.thread = `${t} ${wireDiameter}`;
+  }
+  function setWireDiameter(d: number) {
+    if (!Number.isFinite(d) || d <= 0) return;
+    p.thread = `${wireType} ${d}`;
+  }
 </script>
 
 <section>
-  <!-- Datalist at section root so the browser reliably wires it to the input. -->
-  <datalist id="thread-options">
-    {#each THREADS as t (t)}
-      <option value={t}>{t}</option>
-    {/each}
-  </datalist>
-
   <h2>Piece setup</h2>
   <div class="row">
     <label class="col-2">
@@ -63,14 +75,27 @@
   </div>
 
   <div class="row">
-    <label class="col-2">
-      wire (thread)
-      <input type="text" list="thread-options" bind:value={p.thread} />
-      <div class="presets">
-        {#each THREADS as t (t)}
-          <button type="button" class="preset" onclick={() => (p.thread = t)} title={`Set wire to "${t}"`}>{t}</button>
+    <label>
+      wire
+      <select
+        value={WIRE_TYPES.includes(wireType) ? wireType : ''}
+        onchange={(e) => setWireType((e.currentTarget as HTMLSelectElement).value)}
+      >
+        {#if !WIRE_TYPES.includes(wireType)}
+          <option value="" disabled>(custom: {wireType})</option>
+        {/if}
+        {#each WIRE_TYPES as w (w)}
+          <option value={w}>{w}</option>
         {/each}
-      </div>
+      </select>
+    </label>
+    <label>
+      ⌀ (mm)
+      <input
+        type="number" step="0.01" min="0.01" max="1"
+        value={wireDiameter}
+        onchange={(e) => setWireDiameter(Number((e.currentTarget as HTMLInputElement).value))}
+      />
     </label>
   </div>
 
@@ -93,15 +118,4 @@
   .col-2 { grid-column: span 2; }
   label { display: flex; flex-direction: column; font-size: 0.75rem; color: #666; gap: 0.15rem; }
   input, select { font-size: 0.85rem; padding: 0.2rem 0.3rem; }
-  .presets { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.2rem; }
-  .preset {
-    font-size: 0.7rem;
-    padding: 0.1rem 0.4rem;
-    background: white;
-    border: 1px solid #ccc;
-    color: #555;
-    border-radius: 3px;
-    cursor: pointer;
-  }
-  .preset:hover { background: #eef2fb; border-color: #4a6fcc; color: #2a4fac; }
 </style>
