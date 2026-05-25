@@ -4,9 +4,13 @@ class DocStore {
   doc = $state<DxfDocument | null>(null);
   /** SHA-256 of the original DXF text — used as the persistence key. */
   hash = $state<string | null>(null);
-  setDoc(d: DxfDocument | null, hash: string | null = null) {
+  /** Raw DXF text the document was parsed from.  Kept so we can bundle it
+   *  into the .agp project file for self-contained portability. */
+  rawText = $state<string | null>(null);
+  setDoc(d: DxfDocument | null, hash: string | null = null, rawText: string | null = null) {
     this.doc = d;
     this.hash = hash;
+    this.rawText = rawText;
   }
 
   /** Hard-delete an entity from the loaded document. Reload to restore. */

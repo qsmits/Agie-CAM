@@ -23,7 +23,7 @@ export type LoadResult = {
 export async function loadDxfFromText(filename: string, text: string): Promise<LoadResult> {
   const hash = await sha256(text);
   const doc = parseDxf(filename, text);
-  documentStore.setDoc(doc, hash);
+  documentStore.setDoc(doc, hash, text);
   // Reset per-layer visibility on every load so unrelated DXFs don't share
   // filters.  applyProject below will restore hidden layers if a saved
   // project exists for this hash.

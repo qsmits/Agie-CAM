@@ -2,7 +2,7 @@
   import { documentStore } from '../stores/document.svelte';
   import { toolpathsStore } from '../stores/toolpaths.svelte';
   import { exportToolpaths } from '../io/export';
-  import { downloadProjectFile, loadProjectFromText, clearSaved } from '../io/project';
+  import { downloadProjectFile, loadProjectFromText, clearSaved, applyProjectFromText, PROJECT_EXTENSION } from '../io/project';
   import { loadDxfFromText } from '../io/load-dxf';
   import HelpDialog from './HelpDialog.svelte';
 
@@ -45,7 +45,21 @@
     if (!f) return;
     const text = await f.text();
     let result = loadProjectFromText(text, documentStore.hash);
-    // If the hash didn't match, ask the user explicitly before forcing.
+
+    // v2 (self-contained .agp) path: parse returned the bundled DXF; load
+    // it as if the user had opened the .dxf directly, then apply settings.
+    if (result.ok && result.loadedDxf) {
+      const { filename, text: dxfText } = result.loadedDxf;
+      await loadDxfFromText(filename, dxfText);
+      const applied = applyProjectFromText(text);
+      message = applied
+        ? `Loaded ${f.name} (bundled ${filename}).`
+        : `Loaded DXF from ${f.name}, but couldn't apply settings.`;
+      (e.currentTarget as HTMLInputElement).value = '';
+      return;
+    }
+
+    // v1 sidecar path: hash-mismatch confirm flow.
     if (!result.ok && result.error.includes('different hash')) {
       const proceed = confirm(
         result.error + '\n\nApply it anyway? Toolpaths may not match the current geometry.'
@@ -116,7 +130,7 @@
     Reset
   </button>
   <input
-    type="file" accept=".json,.agie.json"
+    type="file" accept=".agp,.agie.json,.json"
     bind:this={projectFileInput}
     onchange={onProjectFileChosen}
     style="display: none"

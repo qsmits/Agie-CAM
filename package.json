@@ -49,6 +49,14 @@
       "dist/**/*",
       "electron/**/*"
     ],
+    "fileAssociations": [
+      {
+        "ext": "agp",
+        "name": "Agie Processor Project",
+        "description": "Agie Processor project — self-contained DXF + toolpaths",
+        "role": "Editor"
+      }
+    ],
     "mac": {
       "category": "public.app-category.developer-tools",
       "target": [

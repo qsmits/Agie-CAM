@@ -1,15 +1,24 @@
 import { pieceStore } from '../stores/piece.svelte';
 import { toolpathsStore, type Toolpath } from '../stores/toolpaths.svelte';
 import { layersStore } from '../stores/layers.svelte';
+import { documentStore } from '../stores/document.svelte';
 import { stringToParams, type PieceSetup } from '../sbl/types';
 
 /** Wire format for persisted projects.  Bumped on breaking schema changes. */
-export const PROJECT_VERSION = 1;
+export const PROJECT_VERSION = 2;
 
+/** File extension for the bundled portable project file. */
+export const PROJECT_EXTENSION = 'agp';
+
+/** The portable format (v2): bundles the DXF text so the file is fully
+ *  self-contained.  v1 projects (no dxfText) are still accepted at load
+ *  time and behave like a hash-keyed sidecar. */
 export type SerializedProject = {
-  version: typeof PROJECT_VERSION;
+  version: 1 | 2;
   dxfFilename: string;
   dxfHash: string;
+  /** Full DXF text content (v2 only).  Optional on v1. */
+  dxfText?: string;
   piece: PieceSetup;
   tolerance: number;
   toolpaths: Toolpath[];
@@ -32,23 +41,34 @@ function storageKey(hash: string): string {
   return STORAGE_PREFIX + hash;
 }
 
-/** Snapshot current piece + toolpaths into a project blob. */
-export function serializeProject(dxfFilename: string, dxfHash: string): SerializedProject {
-  return {
-    version: PROJECT_VERSION,
+/** Snapshot current piece + toolpaths into a project blob.
+ *  When `includeDxf` is true, also bundles the raw DXF text from the
+ *  document store (used for the .agp download); when false, produces a
+ *  hash-only sidecar (used for localStorage to keep auto-save small). */
+export function serializeProject(
+  dxfFilename: string,
+  dxfHash: string,
+  includeDxf: boolean,
+): SerializedProject {
+  const base: SerializedProject = {
+    version: includeDxf ? 2 : 1,
     dxfFilename,
     dxfHash,
     piece: { ...pieceStore.setup },
     tolerance: toolpathsStore.tolerance,
-    // Deep-clone toolpaths so the stored snapshot is independent of mutation.
     toolpaths: structuredClone($state.snapshot(toolpathsStore.toolpaths)) as Toolpath[],
     hiddenLayers: [...layersStore.hidden],
   };
+  if (includeDxf && documentStore.rawText) base.dxfText = documentStore.rawText;
+  return base;
 }
 
-/** Apply a project blob to the live stores.  Returns true on success. */
+/** Apply a project blob to the live stores.  Returns true on success.
+ *  Caller is responsible for loading the underlying DXF first when the
+ *  project is a hash-only v1 sidecar — `applyProject` does NOT touch the
+ *  document store. */
 export function applyProject(p: SerializedProject): boolean {
-  if (p.version !== PROJECT_VERSION) return false;
+  if (p.version !== 1 && p.version !== 2) return false;
   pieceStore.setup = { ...p.piece };
   toolpathsStore.tolerance = p.tolerance;
   const cloned = structuredClone(p.toolpaths) as Toolpath[];
@@ -68,11 +88,13 @@ export function applyProject(p: SerializedProject): boolean {
   return true;
 }
 
-/** Persist the current state to localStorage under the DXF's hash. */
+/** Persist the current state to localStorage under the DXF's hash.
+ *  Stores the lightweight sidecar form (no DXF bundle) to keep the
+ *  auto-save footprint small. */
 export function autoSave(dxfFilename: string, dxfHash: string): void {
   if (typeof localStorage === 'undefined') return;
   try {
-    const blob = serializeProject(dxfFilename, dxfHash);
+    const blob = serializeProject(dxfFilename, dxfHash, /* includeDxf */ false);
     localStorage.setItem(storageKey(dxfHash), JSON.stringify(blob));
   } catch {
     // localStorage quota or serialization failure — fail silently; explicit
@@ -87,7 +109,7 @@ export function loadSaved(dxfHash: string): SerializedProject | null {
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as SerializedProject;
-    if (parsed.version !== PROJECT_VERSION) return null;
+    if (parsed.version !== 1 && parsed.version !== 2) return null;
     return parsed;
   } catch {
     return null;
@@ -100,15 +122,15 @@ export function clearSaved(dxfHash: string): void {
   localStorage.removeItem(storageKey(dxfHash));
 }
 
-/** Trigger a download of the current project as a .agie.json file. */
+/** Trigger a download of the current project as a self-contained .agp file. */
 export function downloadProjectFile(dxfFilename: string, dxfHash: string): void {
-  const blob = serializeProject(dxfFilename, dxfHash);
+  const blob = serializeProject(dxfFilename, dxfHash, /* includeDxf */ true);
   const json = JSON.stringify(blob, null, 2);
   const file = new Blob([json], { type: 'application/json' });
   const url = URL.createObjectURL(file);
   const a = document.createElement('a');
   a.href = url;
-  a.download = dxfFilename.replace(/\.dxf$/i, '') + '.agie.json';
+  a.download = dxfFilename.replace(/\.dxf$/i, '') + '.' + PROJECT_EXTENSION;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -116,13 +138,19 @@ export function downloadProjectFile(dxfFilename: string, dxfHash: string): void 
 }
 
 export type LoadProjectResult =
-  | { ok: true; warning?: string }
+  | { ok: true; warning?: string; loadedDxf?: { filename: string; text: string } }
   | { ok: false; error: string };
 
-/** Parse a project-file string and apply it.
- *  When the project's DXF hash doesn't match the currently-loaded document,
- *  the caller can decide whether to apply anyway (toolpath entityIds may not
- *  resolve in the new document). */
+/**
+ * Parse a project-file string.
+ *
+ * For v2 (self-contained .agp): returns the bundled DXF text so the caller
+ * can install it via loadDxfFromText and then call applyProject.  Settings
+ * are NOT applied yet — the caller wires them in after loading the DXF.
+ *
+ * For v1 (sidecar): if there's no current DXF or the hash matches, applies
+ * directly.  If the hash differs and `force` isn't set, returns an error.
+ */
 export function loadProjectFromText(
   text: string,
   currentDxfHash: string | null,
@@ -134,10 +162,20 @@ export function loadProjectFromText(
   } catch {
     return { ok: false, error: 'File is not valid JSON.' };
   }
-  if (parsed.version !== PROJECT_VERSION) {
-    return { ok: false, error: `Project was saved by a different app version (v${parsed.version}); cannot load.` };
+  if (parsed.version !== 1 && parsed.version !== 2) {
+    return { ok: false, error: `Project was saved by a different app version (v${(parsed as { version?: unknown }).version}); cannot load.` };
   }
 
+  // v2 with bundled DXF: defer to the caller to load the DXF first.
+  if (parsed.version === 2 && parsed.dxfText) {
+    return {
+      ok: true,
+      loadedDxf: { filename: parsed.dxfFilename, text: parsed.dxfText },
+    };
+  }
+
+  // v1 sidecar (or v2 without dxfText, which is unusual but legal): need a
+  // matching current DXF.
   let warning: string | undefined;
   if (currentDxfHash && parsed.dxfHash && currentDxfHash !== parsed.dxfHash) {
     if (!options.force) {
@@ -154,4 +192,16 @@ export function loadProjectFromText(
   const applied = applyProject(parsed);
   if (!applied) return { ok: false, error: 'Failed to apply project (internal error).' };
   return warning ? { ok: true, warning } : { ok: true };
+}
+
+/** Apply just the settings half of a parsed project — used after the
+ *  caller has loaded the bundled DXF for a v2 file. */
+export function applyProjectFromText(text: string): boolean {
+  try {
+    const parsed = JSON.parse(text) as SerializedProject;
+    if (parsed.version !== 1 && parsed.version !== 2) return false;
+    return applyProject(parsed);
+  } catch {
+    return false;
+  }
 }
