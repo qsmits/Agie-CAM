@@ -2,7 +2,7 @@ import { pieceStore } from '../stores/piece.svelte';
 import { toolpathsStore, type Toolpath } from '../stores/toolpaths.svelte';
 import { layersStore } from '../stores/layers.svelte';
 import { documentStore } from '../stores/document.svelte';
-import { stringToParams, type PieceSetup } from '../sbl/types';
+import { DEFAULT_PIECE, stringToParams, type PieceSetup } from '../sbl/types';
 
 /** Wire format for persisted projects.  Bumped on breaking schema changes. */
 export const PROJECT_VERSION = 2;
@@ -69,7 +69,9 @@ export function serializeProject(
  *  document store. */
 export function applyProject(p: SerializedProject): boolean {
   if (p.version !== 1 && p.version !== 2) return false;
-  pieceStore.setup = { ...p.piece };
+  // Merge piece over defaults so older projects that lack newer fields
+  // (safeZ / retractZ) inherit sensible defaults instead of undefined.
+  pieceStore.setup = { ...DEFAULT_PIECE, ...p.piece };
   toolpathsStore.tolerance = p.tolerance;
   const cloned = structuredClone(p.toolpaths) as Toolpath[];
   // Backward compat: older projects stored quality.params as a raw

@@ -8,6 +8,11 @@ export type PieceSetup = {
   thread: string;         // ID_THREAD wire description (e.g. "Berco Cut 0.25")
   posX: number;           // ID_POSX table position
   posY: number;           // ID_POSY table position
+  /** ID_VALSECP — upper-guide clearance ABOVE the workpiece during a cut. */
+  safeZ: number;
+  /** ID_VALRETP — upper-guide retract Z for traversal moves between cuts.
+   *  Must clear the tallest fixture obstacle (vise jaw, clamp, etc.). */
+  retractZ: number;
 };
 
 /** Per-toolpath cut setup. */
@@ -118,6 +123,8 @@ export const DEFAULT_PIECE: PieceSetup = {
   thread: 'Berco Cut 0.25',
   posX: 0,
   posY: 0,
+  safeZ: 3.0,
+  retractZ: 30.0,
 };
 
 export const DEFAULT_CUT: CutSetup = {

@@ -69,6 +69,16 @@
           <dd>Where the workpiece sits on the machine table relative to the
               machine zero. Default 0/0 means the part's DXF origin is at
               the table zero. Maps to <code>ID_POSX</code> / <code>ID_POSY</code>.</dd>
+
+          <dt>safe Z (mm)</dt>
+          <dd>Upper-guide clearance above the workpiece <em>during a cut</em>.
+              Sample SBLs use 2–3&nbsp;mm — close to the material for good
+              flushing. Maps to <code>ID_VALSECP</code>.</dd>
+
+          <dt>retract Z (mm)</dt>
+          <dd>Upper-guide retract Z for traversal moves <em>between cuts</em>.
+              Must clear the tallest fixture obstacle (vise jaw, clamp).
+              Default 30&nbsp;mm. Maps to <code>ID_VALRETP</code>.</dd>
         </dl>
       </section>
 

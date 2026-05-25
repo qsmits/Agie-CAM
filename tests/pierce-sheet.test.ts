@@ -9,6 +9,8 @@ const piece: PieceSetup = {
   thread: 'Berco Cut 0.25',
   posX: 0,
   posY: 0,
+  safeZ: 3.0,
+  retractZ: 30.0,
 };
 
 describe('generatePierceSheet', () => {

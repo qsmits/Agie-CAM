@@ -32,8 +32,8 @@ export function emitSbl(piece: PieceSetup, jobs: SblJob[]): string {
   pieceAttr(lines, 'ID_POSPOSX', '0');
   pieceAttr(lines, 'ID_POSPOSY', '0');
   pieceAttr(lines, 'ID_POSPOSZ', '0');
-  pieceAttr(lines, 'ID_VALSECP', '3.0');
-  pieceAttr(lines, 'ID_VALRETP', '30.0');
+  pieceAttr(lines, 'ID_VALSECP', String(piece.safeZ));
+  pieceAttr(lines, 'ID_VALRETP', String(piece.retractZ));
   lines.push('');
   lines.push('end sub');
   lines.push('');

@@ -109,6 +109,17 @@
       <input type="number" step="0.1" bind:value={p.posY} />
     </label>
   </div>
+
+  <div class="row">
+    <label title="Upper-guide clearance above the workpiece DURING a cut (ID_VALSECP). Typical 2–3 mm; close to material for good flushing.">
+      safe Z (mm)
+      <input type="number" step="0.1" min="0" bind:value={p.safeZ} />
+    </label>
+    <label title="Upper-guide retract Z for traversal moves BETWEEN cuts (ID_VALRETP). Must clear the tallest fixture obstacle (vise jaw, clamp, etc.). Default 30 mm.">
+      retract Z (mm)
+      <input type="number" step="0.5" min="0" bind:value={p.retractZ} />
+    </label>
+  </div>
 </section>
 
 <style>
