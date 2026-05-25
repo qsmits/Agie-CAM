@@ -1,5 +1,5 @@
 import DxfParser from 'dxf-parser';
-import type { DxfDocument, Entity, Point, Bounds, PolylineVertex } from './types';
+import type { DxfDocument, Entity, Point, Bounds, PolylineVertex, DimensionAnnotation } from './types';
 import { tessellateSpline, tessellateEllipse } from './tessellate';
 
 const SUPPORTED = new Set([
@@ -38,6 +38,15 @@ type RawEntity = {
   rotation?: number;      // degrees
   xScale?: number;
   yScale?: number;
+  // DIMENSION (annotation, not a cut path).  dxf-parser uses `anchorPoint`
+  // for the definition point and `middleOfText` for the text placement.
+  anchorPoint?: { x: number; y: number; z?: number };
+  middleOfText?: { x: number; y: number; z?: number };
+  textPoint?: { x: number; y: number; z?: number };
+  textMidPoint?: { x: number; y: number; z?: number };
+  dimensionType?: number;
+  text?: string;
+  defaultMeasurement?: number;
 };
 
 type RawBlock = {
@@ -136,9 +145,12 @@ export function parseDxf(filename: string, text: string): DxfDocument {
   if (!raw) throw new Error('failed to parse DXF');
 
   const entities: Entity[] = [];
+  const annotations: DimensionAnnotation[] = [];
   const skippedMap = new Map<string, number>();
   let counter = 0;
   const nextId = (handle?: string | number) => handle != null ? `h${handle}` : `e${++counter}`;
+  let annCounter = 0;
+  const nextAnnId = (handle?: string | number) => handle != null ? `dim-h${handle}` : `dim-${++annCounter}`;
 
   // Block table: blockName → raw entities of that block. Used by INSERT.
   const blocks = new Map<string, RawBlock>();
@@ -196,6 +208,28 @@ export function parseDxf(filename: string, text: string): DxfDocument {
   );
 
   for (const re of rawEntities) {
+    // DIMENSION → viewer annotation.  Not a cut path; not "skipped" either,
+    // since we DO render it (just as a grey label rather than as toolpath
+    // geometry).
+    if (re.type === 'DIMENSION') {
+      const tp = re.middleOfText ?? re.textPoint ?? re.textMidPoint;
+      if (!tp) continue; // no placement point → can't render
+      const rawText = re.text ?? '';
+      const text = rawText !== ''
+        ? rawText
+        : (typeof re.defaultMeasurement === 'number'
+            ? re.defaultMeasurement.toFixed(2)
+            : '');
+      const ann: DimensionAnnotation = {
+        id: nextAnnId(re.handle),
+        layer: re.layer ?? '0',
+        textPosition: { x: tp.x, y: tp.y },
+        text,
+      };
+      if (re.anchorPoint) ann.anchorPoint = { x: re.anchorPoint.x, y: re.anchorPoint.y };
+      annotations.push(ann);
+      continue;
+    }
     if (!SUPPORTED.has(re.type)) {
       skippedMap.set(re.type, (skippedMap.get(re.type) ?? 0) + 1);
       continue;
@@ -299,6 +333,7 @@ export function parseDxf(filename: string, text: string): DxfDocument {
     entities,
     bounds: computeBounds(entities),
     skipped: [...skippedMap.entries()].map(([type, count]) => ({ type, count })),
+    annotations,
   };
 }
 

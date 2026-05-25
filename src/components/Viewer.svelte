@@ -254,6 +254,29 @@
     {/if}
   {/each}
 
+  <!-- Dimension annotations: semi-transparent grey labels at the text
+       position, with an optional dashed guide line back to the dimension's
+       anchor (definition) point.  Non-interactive — pointer-events: none so
+       clicks pass through to entities and the background. -->
+  {#each doc.annotations ?? [] as ann (ann.id)}
+    {#if ann.anchorPoint}
+      <line
+        x1={tx(ann.anchorPoint.x)} y1={ty(ann.anchorPoint.y)}
+        x2={tx(ann.textPosition.x)} y2={ty(ann.textPosition.y)}
+        stroke="#888" stroke-width="0.8" stroke-dasharray="3 3"
+        opacity="0.55" pointer-events="none"
+      />
+    {/if}
+    {#if ann.text}
+      <text
+        x={tx(ann.textPosition.x)} y={ty(ann.textPosition.y)}
+        font-size="11" fill="#888" opacity="0.75"
+        text-anchor="middle" dominant-baseline="middle"
+        pointer-events="none"
+      >{ann.text}</text>
+    {/if}
+  {/each}
+
   {#each overlays as overlay, ovIdx (ovIdx)}
     {#if overlay.offsetSegs}
       {#each overlay.offsetSegs as seg, i (i)}
