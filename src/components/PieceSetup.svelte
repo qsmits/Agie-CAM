@@ -1,25 +1,31 @@
 <script lang="ts">
   import { pieceStore } from '../stores/piece.svelte';
 
-  // Common material codes from /VMI_DATA/CUT/TECHDB/MACHINES.INI on the dump.
-  const MATERIALS = [
-    { code: '0001', label: 'Cold die steel' },
-    { code: '0011', label: 'Copper (electrolytic)' },
-    { code: '0021', label: 'Graphite (<10)' },
-    { code: '0031', label: 'Tungsten carbide' },
-    { code: '0041', label: 'Aluminium' },
-    { code: '0051', label: 'Brass' },
+  // Full material catalog from /VMI_DATA/CUT/TECHDB/MACHINES.INI on the dump.
+  // Localized labels (DE/FR/IT) shown in the option tooltip.
+  const MATERIALS: { code: string; label: string; alt?: string }[] = [
+    { code: '0001', label: 'Cold die steel (X155CrVMo121)', alt: 'Kaltarb.st. X155CrVMo121 · Ac. a froid X155CrVMo121 · Acc.lav.f. X155CrVMo121' },
+    { code: '0011', label: 'Copper (electrolytic)',         alt: 'Elektrolyt-Kupfer · Cu electrol. · Rame Elettrolitico' },
+    { code: '0021', label: 'Graphite (<10)',                alt: 'Graphit <10 · Grafite <10' },
+    { code: '0031', label: 'Tungsten carbide 85 WC/15Co',    alt: 'Hartmetall 85 WC\\15Co · Carb.tungstene 85 WC\\15Co · Carb.tungsteno 85 WC\\15Co' },
+    { code: '0041', label: 'Aluminium',                     alt: 'Aluminum · Alluminio' },
+    { code: '0051', label: 'Brass',                         alt: 'Messing · Laiton · Ottone' },
     { code: '0061', label: 'Sialon' },
     { code: '0071', label: 'PKD' },
   ];
 
-  // Common wire/thread strings from sample SBL scripts.
+  // Full wire/thread catalog from MACHINES.INI.  Sample SBLs always append
+  // the wire diameter (e.g. "Berco Cut 0.25"); these autocomplete the name
+  // and the user appends the diameter they're running.
   const THREADS = [
+    'Cobra Cut A 0.25',
+    'Cobra Cut D 0.25',
     'Berco Cut 0.25',
-    'Cobra Cut A',
-    'Cobra Cut D',
-    'Cobra Cut S',
-    'CCW',
+    'Cobra Cut S 0.25',
+    'Tungsten 0.10',
+    'Molybden 0.10',
+    'CCW 0.25',
+    'SP Wire 0.25',
   ];
 
   let p = $derived(pieceStore.setup);
@@ -43,7 +49,7 @@
       material
       <select bind:value={p.material}>
         {#each MATERIALS as m (m.code)}
-          <option value={m.code}>{m.code} — {m.label}</option>
+          <option value={m.code} title={m.alt ?? ''}>{m.code} — {m.label}</option>
         {/each}
       </select>
     </label>
