@@ -44,8 +44,25 @@
     const f = (e.currentTarget as HTMLInputElement).files?.[0];
     if (!f) return;
     const text = await f.text();
-    const ok = loadProjectFromText(text);
-    message = ok ? `Loaded ${f.name}.` : `Couldn't load ${f.name} (wrong version or format).`;
+    let result = loadProjectFromText(text, documentStore.hash);
+    // If the hash didn't match, ask the user explicitly before forcing.
+    if (!result.ok && result.error.includes('different hash')) {
+      const proceed = confirm(
+        result.error + '\n\nApply it anyway? Toolpaths may not match the current geometry.'
+      );
+      if (proceed) {
+        result = loadProjectFromText(text, documentStore.hash, { force: true });
+      } else {
+        message = 'Load cancelled.';
+        (e.currentTarget as HTMLInputElement).value = '';
+        return;
+      }
+    }
+    if (result.ok) {
+      message = result.warning ? `Loaded ${f.name} — ${result.warning}` : `Loaded ${f.name}.`;
+    } else {
+      message = `Couldn't load ${f.name}: ${result.error}`;
+    }
     (e.currentTarget as HTMLInputElement).value = '';
   }
 

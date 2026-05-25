@@ -115,13 +115,43 @@ export function downloadProjectFile(dxfFilename: string, dxfHash: string): void 
   URL.revokeObjectURL(url);
 }
 
-/** Parse a project-file string and apply it.  Returns true on success. */
-export function loadProjectFromText(text: string): boolean {
+export type LoadProjectResult =
+  | { ok: true; warning?: string }
+  | { ok: false; error: string };
+
+/** Parse a project-file string and apply it.
+ *  When the project's DXF hash doesn't match the currently-loaded document,
+ *  the caller can decide whether to apply anyway (toolpath entityIds may not
+ *  resolve in the new document). */
+export function loadProjectFromText(
+  text: string,
+  currentDxfHash: string | null,
+  options: { force?: boolean } = {},
+): LoadProjectResult {
+  let parsed: SerializedProject;
   try {
-    const parsed = JSON.parse(text) as SerializedProject;
-    if (parsed.version !== PROJECT_VERSION) return false;
-    return applyProject(parsed);
+    parsed = JSON.parse(text) as SerializedProject;
   } catch {
-    return false;
+    return { ok: false, error: 'File is not valid JSON.' };
   }
+  if (parsed.version !== PROJECT_VERSION) {
+    return { ok: false, error: `Project was saved by a different app version (v${parsed.version}); cannot load.` };
+  }
+
+  let warning: string | undefined;
+  if (currentDxfHash && parsed.dxfHash && currentDxfHash !== parsed.dxfHash) {
+    if (!options.force) {
+      return {
+        ok: false,
+        error: `This project was saved for "${parsed.dxfFilename}" (hash ${parsed.dxfHash.slice(0, 8)}…) but the currently-loaded DXF has a different hash (${currentDxfHash.slice(0, 8)}…). Toolpath entities will not resolve.`,
+      };
+    }
+    warning = 'Loaded over a different DXF — some toolpaths may be invalid because their entity IDs do not exist in the current document.';
+  } else if (!currentDxfHash) {
+    warning = 'No DXF is loaded — toolpaths reference entities that need a matching DXF to resolve.';
+  }
+
+  const applied = applyProject(parsed);
+  if (!applied) return { ok: false, error: 'Failed to apply project (internal error).' };
+  return warning ? { ok: true, warning } : { ok: true };
 }
