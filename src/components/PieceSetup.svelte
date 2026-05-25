@@ -32,6 +32,13 @@
 </script>
 
 <section>
+  <!-- Datalist at section root so the browser reliably wires it to the input. -->
+  <datalist id="thread-options">
+    {#each THREADS as t (t)}
+      <option value={t}>{t}</option>
+    {/each}
+  </datalist>
+
   <h2>Piece setup</h2>
   <div class="row">
     <label class="col-2">
@@ -59,11 +66,11 @@
     <label class="col-2">
       wire (thread)
       <input type="text" list="thread-options" bind:value={p.thread} />
-      <datalist id="thread-options">
+      <div class="presets">
         {#each THREADS as t (t)}
-          <option value={t}></option>
+          <button type="button" class="preset" onclick={() => (p.thread = t)} title={`Set wire to "${t}"`}>{t}</button>
         {/each}
-      </datalist>
+      </div>
     </label>
   </div>
 
@@ -86,4 +93,15 @@
   .col-2 { grid-column: span 2; }
   label { display: flex; flex-direction: column; font-size: 0.75rem; color: #666; gap: 0.15rem; }
   input, select { font-size: 0.85rem; padding: 0.2rem 0.3rem; }
+  .presets { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.2rem; }
+  .preset {
+    font-size: 0.7rem;
+    padding: 0.1rem 0.4rem;
+    background: white;
+    border: 1px solid #ccc;
+    color: #555;
+    border-radius: 3px;
+    cursor: pointer;
+  }
+  .preset:hover { background: #eef2fb; border-color: #4a6fcc; color: #2a4fac; }
 </style>
