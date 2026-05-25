@@ -49,74 +49,91 @@
 
   const SPARK_GAP_MM = 0.01;
 
-  let activeOverlay = $derived.by((): ViewerOverlay => {
-    const active = toolpathsStore.active();
-    if (!active || active.entityIds.length === 0) {
-      // Still show snap source if user is mid-snap, even without an active toolpath.
-      return snapSource ? { color: '#888', snapSource: snapSource.point } : null;
-    }
-    const resolved = toolpathsStore.resolveFull(active);
+  /** Compute a visual overlay for every toolpath that has at least one
+   *  entity.  The active toolpath gets extra interactive bits (start
+   *  candidate dots, snap source, issue marker); all others get just
+   *  the visual indicators (start dot, direction arrow, pierce circle,
+   *  dashed offset preview) — always visible, not just on selection. */
+  let overlays = $derived.by((): ViewerOverlay[] => {
+    const out: ViewerOverlay[] = [];
+    const activeId = toolpathsStore.activeId;
 
-    if (resolved.kind === 'invalid') {
-      return {
-        color: active.color,
-        issuePoint: resolved.point,
-        snapSource: snapSource?.point,
+    for (const t of toolpathsStore.toolpaths) {
+      if (t.entityIds.length === 0) continue;
+      const isActive = t.id === activeId;
+      const resolved = toolpathsStore.resolveFull(t);
+
+      if (resolved.kind === 'invalid') {
+        if (isActive) {
+          out.push({
+            color: t.color,
+            issuePoint: resolved.point,
+            snapSource: snapSource?.point,
+          });
+        }
+        continue;
+      }
+
+      // Direction arrow: from start, pointing toward the next node (or, for a
+      // lone CIRCLE, tangent to the circle in the cut direction).
+      let arrowTo: Point | undefined;
+      if (resolved.nodePoints.length >= 2) {
+        arrowTo = resolved.nodePoints[1];
+      } else if (resolved.kind === 'closed' && resolved.circleStartAngle !== undefined) {
+        const dir = resolved.walk[0]?.reversed ? -1 : 1;
+        const a = resolved.circleStartAngle + dir * Math.PI / 2;
+        arrowTo = {
+          x: resolved.startPoint.x + Math.cos(a),
+          y: resolved.startPoint.y + Math.sin(a),
+        };
+      }
+
+      // Candidate dots are interactive — show only on the active toolpath.
+      let candidates: Point[] = [];
+      if (isActive) {
+        if (resolved.kind === 'open') candidates = [resolved.startPoint, resolved.endPoint];
+        else if (resolved.kind === 'closed') candidates = resolved.nodePoints;
+      }
+
+      // Wire-offset preview (dashed): always visible per toolpath when comp is
+      // set, in the toolpath's own color.
+      let offsetSegs: OffsetSegment[] | undefined;
+      if (t.cut.comp !== 'none') {
+        const ccw = resolved.kind === 'closed' && resolved.nodePoints.length >= 3
+          ? pointsCCW(resolved.nodePoints)
+          : true;
+        const sblSide = resolveCompSide(t.cut.comp, ccw);
+        const wireSide = sblSide === 'c_left' ? 'left'
+                       : sblSide === 'c_right' ? 'right'
+                       : 'none';
+        const dist = wireRadiusFromThread(pieceStore.setup.thread) + SPARK_GAP_MM;
+        const segs = offsetWalk(resolved.walk, wireSide, dist);
+        if (segs.length > 0) offsetSegs = segs;
+      }
+
+      // Pierce circle — always visible, in the toolpath's color.
+      const piercePoint = t.piercePoint ?? resolved.startPoint;
+      const pierce = {
+        point: piercePoint,
+        diameter: t.cut.pierceDiameter,
+        isOffContour: !!t.piercePoint,
       };
+
+      out.push({
+        color: t.color,
+        start: { point: resolved.startPoint, arrowTo, candidates },
+        snapSource: isActive ? snapSource?.point : undefined,
+        offsetSegs,
+        pierce,
+      });
     }
 
-    // Direction arrow: from start, pointing toward the next node (or, for a lone
-    // CIRCLE, tangent to the circle in the cut direction).
-    let arrowTo: Point | undefined;
-    if (resolved.nodePoints.length >= 2) {
-      arrowTo = resolved.nodePoints[1];
-    } else if (resolved.kind === 'closed' && resolved.circleStartAngle !== undefined) {
-      const dir = resolved.walk[0]?.reversed ? -1 : 1;
-      const t = resolved.circleStartAngle + dir * Math.PI / 2;
-      arrowTo = {
-        x: resolved.startPoint.x + Math.cos(t),
-        y: resolved.startPoint.y + Math.sin(t),
-      };
+    // If user is mid-snap but no toolpath is active, still show the snap source.
+    if (snapSource && !out.some((o) => o.snapSource)) {
+      out.push({ color: '#888', snapSource: snapSource.point });
     }
 
-    let candidates: Point[] = [];
-    if (resolved.kind === 'open') {
-      candidates = [resolved.startPoint, resolved.endPoint];
-    } else if (resolved.kind === 'closed') {
-      candidates = resolved.nodePoints;
-    }
-
-    // Wire-offset preview: a dashed parallel of the chain at the right side
-    // and distance based on punch/die intent + chain direction + wire radius.
-    let offsetSegs: OffsetSegment[] | undefined;
-    if (active.cut.comp !== 'none') {
-      const ccw = resolved.kind === 'closed' && resolved.nodePoints.length >= 3
-        ? pointsCCW(resolved.nodePoints)
-        : true;
-      const sblSide = resolveCompSide(active.cut.comp, ccw);
-      const wireSide = sblSide === 'c_left' ? 'left'
-                     : sblSide === 'c_right' ? 'right'
-                     : 'none';
-      const dist = wireRadiusFromThread(pieceStore.setup.thread) + SPARK_GAP_MM;
-      const segs = offsetWalk(resolved.walk, wireSide, dist);
-      if (segs.length > 0) offsetSegs = segs;
-    }
-
-    // Effective pierce point: explicit override else chain start.
-    const piercePoint = active.piercePoint ?? resolved.startPoint;
-    const pierce = {
-      point: piercePoint,
-      diameter: active.cut.pierceDiameter,
-      isOffContour: !!active.piercePoint,
-    };
-
-    return {
-      color: active.color,
-      start: { point: resolved.startPoint, arrowTo, candidates },
-      snapSource: snapSource?.point,
-      offsetSegs,
-      pierce,
-    };
+    return out;
   });
 
   // Cached component lookup — rebuilt when the document or tolerance changes.
@@ -336,7 +353,7 @@
         <Viewer
           doc={documentStore.doc}
           toolpathColors={entityColors}
-          overlay={activeOverlay}
+          {overlays}
           {focusTarget}
           onEntityClick={onEntityClickWithModifiers}
           {onEntityDelete}

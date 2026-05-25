@@ -24,10 +24,12 @@
 
   type ClickModifiers = { shift: boolean; alt: boolean };
 
-  let { doc, toolpathColors = {}, overlay = null, focusTarget = null, onEntityClick, onEntityDelete, onStartPick, onPiercePick }: {
+  let { doc, toolpathColors = {}, overlays = [], focusTarget = null, onEntityClick, onEntityDelete, onStartPick, onPiercePick }: {
     doc: DxfDocument;
     toolpathColors?: Record<string, string>;
-    overlay?: Overlay;
+    /** One overlay per toolpath.  All rendered; the active one carries
+     *  interactive bits (candidates, snap source, issue marker). */
+    overlays?: Overlay[];
     /** When this changes to a non-null Point, pan the view to center it. */
     focusTarget?: Point | null;
     onEntityClick?: (entityId: string, mods: ClickModifiers, worldClick: Point) => void;
@@ -252,7 +254,7 @@
     {/if}
   {/each}
 
-  {#if overlay}
+  {#each overlays as overlay, ovIdx (ovIdx)}
     {#if overlay.offsetSegs}
       {#each overlay.offsetSegs as seg, i (i)}
         {#if seg.kind === 'line'}
@@ -328,22 +330,22 @@
       {@const px = tx(overlay.pierce.point.x)}
       {@const py = ty(overlay.pierce.point.y)}
       {@const pr = Math.max(3, scale * overlay.pierce.diameter / 2)}
-      <!-- Pierce hole: orange/black circle drawn at scaled diameter.  Solid
-           border when off-contour (operator-placed); dashed when default
-           (= chain start, no override). -->
+      <!-- Pierce hole in the toolpath's color.  Solid border when
+           off-contour (operator-placed); dashed when default (= chain
+           start, no explicit override). -->
       <circle
         cx={px} cy={py} r={pr}
         fill="none"
-        stroke={overlay.pierce.isOffContour ? '#e8772a' : '#c89058'}
+        stroke={overlay.color}
         stroke-width="2"
         stroke-dasharray={overlay.pierce.isOffContour ? '' : '3 2'}
         pointer-events="none"
       />
       <line x1={px - pr - 3} y1={py} x2={px + pr + 3} y2={py}
-            stroke={overlay.pierce.isOffContour ? '#e8772a' : '#c89058'}
+            stroke={overlay.color}
             stroke-width="1" pointer-events="none" />
       <line x1={px} y1={py - pr - 3} x2={px} y2={py + pr + 3}
-            stroke={overlay.pierce.isOffContour ? '#e8772a' : '#c89058'}
+            stroke={overlay.color}
             stroke-width="1" pointer-events="none" />
     {/if}
     {#if overlay.snapSource}
@@ -361,7 +363,7 @@
       <line x1={ix - 8} y1={iy - 8} x2={ix + 8} y2={iy + 8} stroke="crimson" stroke-width="3" pointer-events="none" />
       <line x1={ix - 8} y1={iy + 8} x2={ix + 8} y2={iy - 8} stroke="crimson" stroke-width="3" pointer-events="none" />
     {/if}
-  {/if}
+  {/each}
 </svg>
 </div>
 

@@ -8,6 +8,19 @@
 
   let { onLocateIssue }: { onLocateIssue?: (p: Point) => void } = $props();
 
+  // Per-toolpath UI state: which rows are expanded.  The active toolpath is
+  // always shown expanded (whether or not its id is in this set).
+  let manuallyExpanded = $state<Set<string>>(new Set());
+  function isExpanded(id: string): boolean {
+    return id === store.activeId || manuallyExpanded.has(id);
+  }
+  function toggleExpanded(id: string) {
+    const next = new Set(manuallyExpanded);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    manuallyExpanded = next;
+  }
+
   type Status = { ok: boolean; label: string; reason?: string; issuePoint?: Point; suggestedTolerance?: number };
 
   function statusOf(id: string): Status {
@@ -31,6 +44,12 @@
     {#each store.toolpaths as t (t.id)}
       {@const s = statusOf(t.id)}
       <li class:active={store.activeId === t.id}>
+        <button
+          class="chevron"
+          title={isExpanded(t.id) ? 'Collapse details' : 'Expand details'}
+          aria-label={isExpanded(t.id) ? 'Collapse' : 'Expand'}
+          onclick={(e) => { e.stopPropagation(); toggleExpanded(t.id); }}
+        >{isExpanded(t.id) ? '▾' : '▸'}</button>
         <span class="chip" style:background={t.color}></span>
         <input
           type="radio" name="active"
@@ -61,6 +80,7 @@
         {/if}
         <button class="del" onclick={() => store.delete(t.id)} title="delete">×</button>
       </li>
+      {#if isExpanded(t.id)}
       <li class="details" class:active={store.activeId === t.id}>
         <label class="cut-field" title="Per-toolpath tolerance — bridges small gaps without editing the DXF. Blank = use global ({store.tolerance} mm).">
           tolerance
@@ -173,6 +193,7 @@
           <input type="text" bind:value={t.cut.quality.params} />
         </label>
       </li>
+      {/if}
     {/each}
   </ul>
   {#if store.toolpaths.length === 0}
@@ -186,14 +207,19 @@
   h2 { margin: 0; font-size: 1rem; }
   ul { list-style: none; padding: 0; margin: 1rem 0 0; }
 
-  /* MAIN row: chip + radio + checkbox + name + count + status + find + delete */
+  /* MAIN row: chevron + chip + radio + checkbox + name + count + status + find + delete */
   li:not(.details) {
     display: grid;
-    grid-template-columns: 12px auto auto 1fr 2rem auto auto auto;
+    grid-template-columns: 14px 12px auto auto 1fr 2rem auto auto auto;
     gap: 0.4rem;
     align-items: center;
     padding: 0.25rem 0;
   }
+  .chevron {
+    background: none; border: none; padding: 0;
+    color: #888; font-size: 0.75rem; cursor: pointer; line-height: 1;
+  }
+  .chevron:hover { color: #222; }
   li.active { background: rgba(0, 0, 0, 0.04); border-radius: 4px; padding-left: 4px; padding-right: 4px; margin-left: -4px; margin-right: -4px; }
 
   /* DETAIL rows: flex layout with equal-width fields, consistent indent */
