@@ -143,11 +143,6 @@
             parameters — we don't author them per pass.
           </dd>
 
-          <dt>tol</dt>
-          <dd>Per-toolpath chain-detection tolerance. Blank = use the
-              global tolerance from the toolbar. Set higher to bridge
-              small near-miss gaps in the DXF without editing the
-              geometry.</dd>
         </dl>
       </section>
 

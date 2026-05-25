@@ -19,8 +19,6 @@ export type Toolpath = {
   startOverride: Point | null;
   direction: 'forward' | 'reverse';
   selectedForExport: boolean;
-  /** Per-toolpath tolerance override.  When set, used instead of the global. */
-  toleranceOverride: number | null;
   /** Machining params for the .SBL emitter. */
   cut: CutSetup;
   /**
@@ -62,7 +60,6 @@ class ToolpathsStore {
     const t: Toolpath = {
       id: newId(), name: '', color,
       entityIds: [], startOverride: null, direction: 'forward', selectedForExport: true,
-      toleranceOverride: null,
       cut: { ...DEFAULT_CUT },
       piercePoint: null,
     };
@@ -79,15 +76,6 @@ class ToolpathsStore {
   setPiercePoint(id: string, p: Point | null) {
     const t = this.toolpaths.find((x) => x.id === id);
     if (t) t.piercePoint = p;
-  }
-
-  setToleranceOverride(id: string, v: number | null) {
-    const t = this.toolpaths.find((x) => x.id === id);
-    if (t) t.toleranceOverride = v;
-  }
-
-  effectiveTolerance(t: Toolpath): number {
-    return t.toleranceOverride ?? this.tolerance;
   }
 
   delete(id: string) {
@@ -113,7 +101,7 @@ class ToolpathsStore {
     const doc = documentStore.doc;
     if (!doc) return { kind: 'invalid', reason: 'no document loaded' };
     const entities = doc.entities.filter((e) => t.entityIds.includes(e.id));
-    return orderChain(entities, this.effectiveTolerance(t));
+    return orderChain(entities, this.tolerance);
   }
 
   resolveFull(t: Toolpath): ResolvedToolpath {
@@ -122,7 +110,7 @@ class ToolpathsStore {
     const entities = doc.entities.filter((e) => t.entityIds.includes(e.id));
     return resolveToolpath({
       entities,
-      tolerance: this.effectiveTolerance(t),
+      tolerance: this.tolerance,
       startOverride: t.startOverride ?? undefined,
       direction: t.direction,
     });

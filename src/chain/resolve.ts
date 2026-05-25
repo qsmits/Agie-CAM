@@ -28,6 +28,8 @@ export type ResolvedClosed = {
 };
 
 export type ResolvedInvalid = { kind: 'invalid'; reason: string; point?: Point };
+// (suggestedTolerance removed — per-toolpath tolerance bridging is no longer
+//  exposed; geometry fixes belong in CAD.)
 
 export type ResolvedToolpath = ResolvedOpen | ResolvedClosed | ResolvedInvalid;
 

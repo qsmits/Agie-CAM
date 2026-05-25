@@ -59,6 +59,8 @@ export function applyProject(p: SerializedProject): boolean {
     if (q && typeof q.params === 'string') {
       q.params = stringToParams(q.params);
     }
+    // toleranceOverride was removed; silently drop it from old projects.
+    delete (tp as unknown as { toleranceOverride?: unknown }).toleranceOverride;
   }
   toolpathsStore.toolpaths = cloned;
   toolpathsStore.activeId = toolpathsStore.toolpaths[0]?.id ?? null;
