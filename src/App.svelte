@@ -183,6 +183,7 @@
     }
     if (!target) target = toolpathsStore.create();
     for (const id of newIds) target.entityIds.push(id);
+    toolpathsStore.autoDetectCutType(target.id);
     toolpathsStore.activeId = target.id;
   }
 

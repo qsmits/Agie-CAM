@@ -102,6 +102,23 @@ class ToolpathsStore {
     const idx = t.entityIds.indexOf(entityId);
     if (idx >= 0) t.entityIds.splice(idx, 1);
     else t.entityIds.push(entityId);
+    this.autoDetectCutType(t.id);
+  }
+
+  /** Set cut.cutType from the chain kind: open chain → 'open_contour',
+   *  closed chain → 'pocketing'.  Invalid chains are left alone.
+   *  Always overwrites — if you want an unusual override (e.g. a closed
+   *  outline cut from external stock as an open contour), set it after
+   *  the entities are settled. */
+  autoDetectCutType(id: string) {
+    const t = this.toolpaths.find((x) => x.id === id);
+    if (!t || t.entityIds.length === 0) return;
+    const r = this.resolve(t);
+    if (r.kind === 'open' && t.cut.cutType !== 'open_contour') {
+      t.cut.cutType = 'open_contour';
+    } else if (r.kind === 'closed' && t.cut.cutType !== 'pocketing') {
+      t.cut.cutType = 'pocketing';
+    }
   }
 
   reverse(id: string) {

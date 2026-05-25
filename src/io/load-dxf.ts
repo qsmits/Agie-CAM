@@ -43,6 +43,7 @@ export async function loadDxfFromText(filename: string, text: string): Promise<L
     if (comp.length === 0) continue;
     const t = toolpathsStore.create();
     for (const id of comp) t.entityIds.push(id);
+    toolpathsStore.autoDetectCutType(t.id);
     count++;
   }
   toolpathsStore.activeId = toolpathsStore.toolpaths[0]?.id ?? null;
