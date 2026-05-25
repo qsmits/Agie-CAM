@@ -1,7 +1,8 @@
 <script lang="ts">
   import { toolpathsStore } from '../stores/toolpaths.svelte';
   import { QUALITY_PRESETS } from '../sbl/types';
-  import type { Point } from '../dxf/types';
+  import { walkBounds } from '../chain/bounds';
+  import type { Bounds, Point } from '../dxf/types';
   const store = toolpathsStore;
 
   const PRESET_NAMES = Object.keys(QUALITY_PRESETS);
@@ -21,7 +22,7 @@
     manuallyExpanded = next;
   }
 
-  type Status = { ok: boolean; label: string; reason?: string; issuePoint?: Point; suggestedTolerance?: number };
+  type Status = { ok: boolean; label: string; reason?: string; issuePoint?: Point; suggestedTolerance?: number; bounds?: Bounds };
 
   function statusOf(id: string): Status {
     const t = store.toolpaths.find((x) => x.id === id);
@@ -31,7 +32,9 @@
     if (r.kind === 'invalid') {
       return { ok: false, label: '⚠', reason: r.reason, issuePoint: r.point, suggestedTolerance: r.suggestedTolerance };
     }
-    return { ok: true, label: r.kind === 'closed' ? 'closed' : 'open' };
+    const full = store.resolveFull(t);
+    const bounds = full.kind === 'invalid' ? undefined : (walkBounds(full.walk) ?? undefined);
+    return { ok: true, label: r.kind === 'closed' ? 'closed' : 'open', bounds };
   }
 </script>
 
@@ -73,6 +76,11 @@
         />
         <span class="count">{t.entityIds.length}</span>
         <span class="status" class:bad={!s.ok} title={s.reason ?? ''}>{s.label}</span>
+        {#if s.bounds}
+          <span class="dims" title="bounding box of resolved chain">{(s.bounds.max.x - s.bounds.min.x).toFixed(1)} × {(s.bounds.max.y - s.bounds.min.y).toFixed(1)} mm</span>
+        {:else}
+          <span></span>
+        {/if}
         {#if s.issuePoint}
           <button class="locate" onclick={() => onLocateIssue?.(s.issuePoint!)} title={s.reason}>find</button>
         {:else}
@@ -243,10 +251,10 @@
   h2 { margin: 0; font-size: 1rem; }
   ul { list-style: none; padding: 0; margin: 1rem 0 0; }
 
-  /* MAIN row: chevron + chip + radio + checkbox + name + count + status + find + delete */
+  /* MAIN row: chevron + chip + radio + checkbox + name + count + status + dims + find + delete */
   li:not(.details) {
     display: grid;
-    grid-template-columns: 14px 12px auto auto 1fr 2rem auto auto auto;
+    grid-template-columns: 14px 12px auto auto 1fr 2rem auto auto auto auto;
     gap: 0.4rem;
     align-items: center;
     padding: 0.25rem 0;
@@ -312,6 +320,7 @@
   .count { text-align: right; font-variant-numeric: tabular-nums; color: #666; font-size: 0.85rem; }
   .status { font-size: 0.85rem; }
   .status.bad { color: darkorange; cursor: help; }
+  .dims { font-size: 0.75rem; color: #888; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .del { border: none; background: none; cursor: pointer; font-size: 1rem; color: #999; padding: 0 0.25rem; }
   .del:hover { color: crimson; }
   .locate { border: 1px solid crimson; background: white; color: crimson; cursor: pointer; font-size: 0.7rem; padding: 0 0.4rem; border-radius: 3px; }
