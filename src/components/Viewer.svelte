@@ -12,6 +12,9 @@
     | { kind: 'arc'; center: Point; radius: number; startAngle: number; endAngle: number; ccw: boolean };
 
   type Overlay = {
+    /** Toolpath this overlay belongs to.  Set on the start dot's hit-box so
+     *  clicking it activates the corresponding toolpath. */
+    toolpathId?: string;
     color: string;
     start?: {
       point: Point;
@@ -26,7 +29,7 @@
 
   type ClickModifiers = { shift: boolean; alt: boolean };
 
-  let { doc, toolpathColors = {}, overlays = [], focusTarget = null, onEntityClick, onEntityDelete, onStartPick, onPiercePick }: {
+  let { doc, toolpathColors = {}, overlays = [], focusTarget = null, onEntityClick, onEntityDelete, onStartPick, onPiercePick, onSelectToolpath }: {
     doc: DxfDocument;
     toolpathColors?: Record<string, string>;
     /** One overlay per toolpath.  All rendered; the active one carries
@@ -39,6 +42,8 @@
     onStartPick?: (p: Point) => void;
     /** Fired when Cmd/Ctrl+click hits the empty background. */
     onPiercePick?: (p: Point) => void;
+    /** Fired when the user clicks a toolpath's start-dot hit-box. */
+    onSelectToolpath?: (toolpathId: string) => void;
   } = $props();
 
   function screenToWorld(sx: number, sy: number): Point {
@@ -335,6 +340,19 @@
     {/if}
     {#if overlay.start}
       {@const start = overlay.start}
+      <!-- Invisible hit-box circle around the start dot — clicking activates
+           this toolpath.  Drawn BEFORE candidates so candidates (active
+           toolpath only) take precedence for their own click handler. -->
+      {#if overlay.toolpathId}
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <!-- svelte-ignore a11y_click_events_have_key_events -->
+        <circle
+          cx={tx(start.point.x)} cy={ty(start.point.y)} r="14"
+          fill="transparent"
+          class="start-hitbox"
+          onclick={(e) => { e.stopPropagation(); onSelectToolpath?.(overlay.toolpathId!); }}
+        />
+      {/if}
       <!-- candidate start positions: hollow dots, click to pick -->
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -438,6 +456,7 @@
   .entity:hover { stroke-width: 4; }
   .candidate { cursor: crosshair; }
   .candidate:hover { fill: #f0f0f0; }
+  .start-hitbox { cursor: pointer; }
   .issue-halo {
     animation: issuePulse 1.2s ease-in-out infinite;
     transform-box: fill-box;

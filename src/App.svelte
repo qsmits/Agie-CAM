@@ -26,6 +26,7 @@
   });
 
   type ViewerOverlay = {
+    toolpathId?: string;
     color: string;
     start?: {
       point: Point;
@@ -122,6 +123,7 @@
       };
 
       out.push({
+        toolpathId: t.id,
         color: t.color,
         start: { point: resolved.startPoint, arrowTo, candidates },
         snapSource: isActive ? snapSource?.point : undefined,
@@ -195,6 +197,10 @@
   function onPiercePick(p: Point) {
     const active = toolpathsStore.active();
     if (active) toolpathsStore.setPiercePoint(active.id, p);
+  }
+
+  function onSelectToolpath(id: string) {
+    toolpathsStore.activeId = id;
   }
 
   function onEntityDelete(entityId: string) {
@@ -302,6 +308,11 @@
       if (a) toolpathsStore.reverse(a.id);
       e.preventDefault();
     }
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      const a = toolpathsStore.active();
+      if (a) toolpathsStore.delete(a.id);
+      e.preventDefault();
+    }
   }
 
   async function onDrop(e: DragEvent) {
@@ -364,16 +375,19 @@
           {onEntityDelete}
           {onStartPick}
           {onPiercePick}
+          {onSelectToolpath}
         />
         <div class="hint">
           <strong>click</strong> entity → pick up its connected chain ·
+          <strong>click start dot</strong> → select that toolpath ·
           <strong>shift+click</strong> → toggle single entity ·
           <strong>alt+click</strong> twice → snap endpoint ·
-          <strong>cmd+click</strong> background → set pierce hole off-contour ·
-          <strong>right-click</strong> entity → delete ·
+          <strong>cmd+click</strong> background → set start hole off-contour ·
+          <strong>right-click</strong> entity → delete entity ·
           <strong>drag</strong> background → pan ·
           <strong>wheel</strong> → zoom ·
           <strong>R</strong> → reverse · <strong>N</strong> → new toolpath ·
+          <strong>Del</strong> → delete active toolpath ·
           <strong>Esc</strong> → cancel snap
         </div>
       {:else}
