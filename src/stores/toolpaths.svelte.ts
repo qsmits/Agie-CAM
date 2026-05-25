@@ -55,10 +55,17 @@ class ToolpathsStore {
     return this.toolpaths.find((t) => t.id === this.activeId) ?? null;
   }
 
+  /** Pick the first palette color that isn't already in use.  Falls back to
+   *  the count-modulo-palette mapping when all palette colors are taken. */
+  private nextColor(): string {
+    const used = new Set(this.toolpaths.map((t) => t.color));
+    for (const c of PALETTE) if (!used.has(c)) return c;
+    return PALETTE[this.toolpaths.length % PALETTE.length];
+  }
+
   create(): Toolpath {
-    const color = PALETTE[this.toolpaths.length % PALETTE.length];
     const t: Toolpath = {
-      id: newId(), name: '', color,
+      id: newId(), name: '', color: this.nextColor(),
       entityIds: [], startOverride: null, direction: 'forward', selectedForExport: true,
       cut: { ...DEFAULT_CUT },
       piercePoint: null,
