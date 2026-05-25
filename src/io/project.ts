@@ -1,5 +1,6 @@
 import { pieceStore } from '../stores/piece.svelte';
 import { toolpathsStore, type Toolpath } from '../stores/toolpaths.svelte';
+import { layersStore } from '../stores/layers.svelte';
 import { stringToParams, type PieceSetup } from '../sbl/types';
 
 /** Wire format for persisted projects.  Bumped on breaking schema changes. */
@@ -12,6 +13,10 @@ export type SerializedProject = {
   piece: PieceSetup;
   tolerance: number;
   toolpaths: Toolpath[];
+  /** Layer names the user has hidden in the viewer.  Optional for backward
+   *  compatibility — projects saved before this field was added are loaded
+   *  with all layers visible. */
+  hiddenLayers: string[];
 };
 
 /** Hex SHA-256 of a string, using the browser Web Crypto API. */
@@ -37,6 +42,7 @@ export function serializeProject(dxfFilename: string, dxfHash: string): Serializ
     tolerance: toolpathsStore.tolerance,
     // Deep-clone toolpaths so the stored snapshot is independent of mutation.
     toolpaths: structuredClone($state.snapshot(toolpathsStore.toolpaths)) as Toolpath[],
+    hiddenLayers: [...layersStore.hidden],
   };
 }
 
@@ -56,6 +62,7 @@ export function applyProject(p: SerializedProject): boolean {
   }
   toolpathsStore.toolpaths = cloned;
   toolpathsStore.activeId = toolpathsStore.toolpaths[0]?.id ?? null;
+  layersStore.hidden = new Set(p.hiddenLayers ?? []);
   return true;
 }
 

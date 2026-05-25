@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import type { DxfDocument, Entity } from '../dxf/types';
   import { pointOnCircle, bulgeToArc } from '../chain/geometry';
+  import { layersStore } from '../stores/layers.svelte';
 
   type Point = { x: number; y: number };
 
@@ -229,6 +230,7 @@
   {#each doc.entities as e (e.id)}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <!-- svelte-ignore a11y_click_events_have_key_events -->
+    {#if layersStore.isVisible(e.layer)}
     {#if e.type === 'LINE'}
       <line
         x1={tx(e.start.x)} y1={ty(e.start.y)}
@@ -252,6 +254,7 @@
             onclick={(evt: MouseEvent) => onEntityClick?.(e.id, { shift: evt.shiftKey, alt: evt.altKey }, clickWorld(evt))}
         oncontextmenu={(evt: MouseEvent) => entityContextMenu(evt, e.id)} class="entity" />
     {/if}
+    {/if}
   {/each}
 
   <!-- Dimension annotations: semi-transparent grey labels at the text
@@ -259,6 +262,7 @@
        anchor (definition) point.  Non-interactive — pointer-events: none so
        clicks pass through to entities and the background. -->
   {#each doc.annotations ?? [] as ann (ann.id)}
+    {#if layersStore.isVisible(ann.layer)}
     {#if ann.anchorPoint}
       <line
         x1={tx(ann.anchorPoint.x)} y1={ty(ann.anchorPoint.y)}
@@ -274,6 +278,7 @@
         text-anchor="middle" dominant-baseline="middle"
         pointer-events="none"
       >{ann.text}</text>
+    {/if}
     {/if}
   {/each}
 

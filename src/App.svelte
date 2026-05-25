@@ -1,10 +1,12 @@
 <script lang="ts">
   import Toolbar from './components/Toolbar.svelte';
   import PieceSetup from './components/PieceSetup.svelte';
+  import LayerList from './components/LayerList.svelte';
   import ToolpathList from './components/ToolpathList.svelte';
   import Viewer from './components/Viewer.svelte';
   import { documentStore } from './stores/document.svelte';
   import { toolpathsStore } from './stores/toolpaths.svelte';
+  import { layersStore } from './stores/layers.svelte';
   import { parseDxf } from './dxf/parse';
   import { buildComponents } from './chain/components';
   import { distance, pointOnCircle } from './chain/geometry';
@@ -324,6 +326,7 @@
     void pieceStore.setup.posY;
     void toolpathsStore.tolerance;
     void toolpathsStore.toolpaths;
+    void layersStore.hidden;
     // Use a microtask to debounce simultaneous writes from cascading effects.
     queueMicrotask(() => autoSave(doc.filename, hash));
   });
@@ -340,6 +343,7 @@
   <div class="layout">
     <div class="sidebar">
       <PieceSetup />
+      <LayerList />
       <ToolpathList {onLocateIssue} />
     </div>
     <div class="viewer-pane">

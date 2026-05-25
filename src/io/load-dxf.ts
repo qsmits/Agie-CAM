@@ -1,6 +1,7 @@
 import { parseDxf } from '../dxf/parse';
 import { documentStore } from '../stores/document.svelte';
 import { toolpathsStore } from '../stores/toolpaths.svelte';
+import { layersStore } from '../stores/layers.svelte';
 import { allComponents } from '../chain/components';
 import { sha256, loadSaved, applyProject } from './project';
 
@@ -23,6 +24,10 @@ export async function loadDxfFromText(filename: string, text: string): Promise<L
   const hash = await sha256(text);
   const doc = parseDxf(filename, text);
   documentStore.setDoc(doc, hash);
+  // Reset per-layer visibility on every load so unrelated DXFs don't share
+  // filters.  applyProject below will restore hidden layers if a saved
+  // project exists for this hash.
+  layersStore.reset();
 
   const saved = loadSaved(hash);
   if (saved) {
