@@ -79,20 +79,9 @@
   </label>
   <span class="filename">{documentStore.doc?.filename ?? 'no file'}</span>
 
-  <label class="tol">
-    tol:
-    <input
-      type="number" step="0.001" min="0.0001" max="1"
-      value={toolpathsStore.tolerance}
-      onchange={(e) => {
-        const n = Number((e.currentTarget as HTMLInputElement).value);
-        if (Number.isFinite(n) && n > 0) {
-          toolpathsStore.tolerance = n;
-          toolpathsStore.saveTolerance();
-        }
-      }}
-    /> mm
-  </label>
+  <!-- Global tolerance UI removed: geometry fixes belong in CAD, not in
+       implicit tolerance inflation.  The value still defaults to 0.01 mm
+       and can be tuned via localStorage 'agie.tolerance' if ever needed. -->
 
   <button onclick={onExport} disabled={busy || selectedCount === 0}>
     Export selected ({selectedCount})

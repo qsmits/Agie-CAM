@@ -25,7 +25,7 @@
 
 {#if documentStore.doc}
   <aside>
-    <details open={layers.length > 1}>
+    <details>
       <summary>
         Layers ({layers.length})
         {#if hiddenCount > 0}

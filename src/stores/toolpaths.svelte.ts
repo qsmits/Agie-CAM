@@ -83,6 +83,19 @@ class ToolpathsStore {
     if (this.activeId === id) this.activeId = this.toolpaths[0]?.id ?? null;
   }
 
+  /** Move a toolpath up (-1) or down (+1) in the list.  The list order
+   *  becomes the cut order in the exported SBL (via ID_PRIORITY). */
+  move(id: string, delta: -1 | 1) {
+    const i = this.toolpaths.findIndex((t) => t.id === id);
+    if (i < 0) return;
+    const j = i + delta;
+    if (j < 0 || j >= this.toolpaths.length) return;
+    const arr = this.toolpaths.slice();
+    const [item] = arr.splice(i, 1);
+    arr.splice(j, 0, item);
+    this.toolpaths = arr;
+  }
+
   toggleEntity(entityId: string) {
     const t = this.active();
     if (!t) return;
