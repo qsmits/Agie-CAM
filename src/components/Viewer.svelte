@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import type { DxfDocument, Entity } from '../dxf/types';
   import { pointOnCircle, bulgeToArc } from '../chain/geometry';
+  import { measureEntity } from '../chain/measure';
   import { layersStore } from '../stores/layers.svelte';
 
   type Point = { x: number; y: number };
@@ -142,6 +143,13 @@
   }
   // Live cursor world coordinates (for the readout overlay).
   let cursorWorld = $state<Point | null>(null);
+  // Currently-hovered entity (for the HUD measurement readout).
+  let hoveredEntityId = $state<string | null>(null);
+  let hoveredMeasurement = $derived.by(() => {
+    if (!hoveredEntityId) return null;
+    const e = doc.entities.find((x) => x.id === hoveredEntityId);
+    return e ? measureEntity(e) : null;
+  });
   let originSx = $derived(tx(0));
   let originSy = $derived(ty(0));
   function onPointerMove(e: PointerEvent) {
@@ -206,6 +214,10 @@
   {#if cursorWorld}
     <span class="readout">X {cursorWorld.x.toFixed(3)} · Y {cursorWorld.y.toFixed(3)}</span>
   {/if}
+  {#if hoveredMeasurement}
+    <span class="sep">|</span>
+    <span class="readout">hovered: {hoveredMeasurement}</span>
+  {/if}
 </div>
 <svg
   bind:this={svgEl}
@@ -238,21 +250,32 @@
         stroke={colorOf(e.id)} stroke-width="2"
         onclick={(evt: MouseEvent) => onEntityClick?.(e.id, { shift: evt.shiftKey, alt: evt.altKey }, clickWorld(evt))}
         oncontextmenu={(evt: MouseEvent) => entityContextMenu(evt, e.id)}
+        onmouseenter={() => { hoveredEntityId = e.id; }}
+        onmouseleave={() => { if (hoveredEntityId === e.id) hoveredEntityId = null; }}
         class="entity"
       />
     {:else if e.type === 'ARC'}
       <path d={arcPath(e)} stroke={colorOf(e.id)} stroke-width="2" fill="none"
             onclick={(evt: MouseEvent) => onEntityClick?.(e.id, { shift: evt.shiftKey, alt: evt.altKey }, clickWorld(evt))}
-        oncontextmenu={(evt: MouseEvent) => entityContextMenu(evt, e.id)} class="entity" />
+        oncontextmenu={(evt: MouseEvent) => entityContextMenu(evt, e.id)}
+        onmouseenter={() => { hoveredEntityId = e.id; }}
+        onmouseleave={() => { if (hoveredEntityId === e.id) hoveredEntityId = null; }}
+        class="entity" />
     {:else if e.type === 'CIRCLE'}
       <circle cx={tx(e.center.x)} cy={ty(e.center.y)} r={scale * e.radius}
               stroke={colorOf(e.id)} stroke-width="2" fill="none"
               onclick={(evt: MouseEvent) => onEntityClick?.(e.id, { shift: evt.shiftKey, alt: evt.altKey }, clickWorld(evt))}
-        oncontextmenu={(evt: MouseEvent) => entityContextMenu(evt, e.id)} class="entity" />
+        oncontextmenu={(evt: MouseEvent) => entityContextMenu(evt, e.id)}
+        onmouseenter={() => { hoveredEntityId = e.id; }}
+        onmouseleave={() => { if (hoveredEntityId === e.id) hoveredEntityId = null; }}
+        class="entity" />
     {:else}
       <path d={polylinePath(e)} stroke={colorOf(e.id)} stroke-width="2" fill="none"
             onclick={(evt: MouseEvent) => onEntityClick?.(e.id, { shift: evt.shiftKey, alt: evt.altKey }, clickWorld(evt))}
-        oncontextmenu={(evt: MouseEvent) => entityContextMenu(evt, e.id)} class="entity" />
+        oncontextmenu={(evt: MouseEvent) => entityContextMenu(evt, e.id)}
+        onmouseenter={() => { hoveredEntityId = e.id; }}
+        onmouseleave={() => { if (hoveredEntityId === e.id) hoveredEntityId = null; }}
+        class="entity" />
     {/if}
     {/if}
   {/each}
@@ -401,11 +424,13 @@
   .hud {
     position: absolute; top: 6px; left: 6px;
     display: flex; align-items: center; gap: 0.5rem;
+    flex-wrap: wrap;
     background: rgba(255, 255, 255, 0.85);
     padding: 0.2rem 0.5rem; border-radius: 4px;
     font-size: 0.75rem; color: #444;
     pointer-events: none;
   }
+  .sep { color: #bbb; }
   .origin-btn { pointer-events: auto; font-size: 0.75rem; padding: 0.15rem 0.4rem; cursor: pointer; background: white; color: #222; border: 1px solid #ccc; border-radius: 3px; }
   .origin-btn:hover { background: #f0f0f0; }
   .readout { font-variant-numeric: tabular-nums; }
