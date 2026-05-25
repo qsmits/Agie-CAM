@@ -9,16 +9,29 @@
 
   let { onLocateIssue }: { onLocateIssue?: (p: Point) => void } = $props();
 
-  // Per-toolpath UI state: which cards are expanded.  Active is always expanded.
-  let manuallyExpanded = $state<Set<string>>(new Set());
+  // Per-toolpath expand state.  A toolpath auto-expands when it becomes the
+  // active one, but can be manually collapsed via the chevron afterwards.
+  let expanded = $state<Set<string>>(new Set());
+  let lastAutoExpandedFor = $state<string | null>(null);
+  $effect(() => {
+    const id = store.activeId;
+    if (!id) return;
+    if (lastAutoExpandedFor === id) return;   // don't re-expand on every read
+    lastAutoExpandedFor = id;
+    if (!expanded.has(id)) {
+      const next = new Set(expanded);
+      next.add(id);
+      expanded = next;
+    }
+  });
   function isExpanded(id: string): boolean {
-    return id === store.activeId || manuallyExpanded.has(id);
+    return expanded.has(id);
   }
   function toggleExpanded(id: string) {
-    const next = new Set(manuallyExpanded);
+    const next = new Set(expanded);
     if (next.has(id)) next.delete(id);
     else next.add(id);
-    manuallyExpanded = next;
+    expanded = next;
   }
 
   type Status = { ok: boolean; label: string; reason?: string; issuePoint?: Point; bounds?: Bounds };
