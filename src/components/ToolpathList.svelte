@@ -168,7 +168,7 @@
         {/if}
       </li>
       <li class="details" class:active={store.activeId === t.id}>
-        <label class="cut-field" title="Surface quality preset name">
+        <label class="cut-field" title="Surface quality preset name. Selecting one fills all six fields below.">
           quality
           <select
             value={PRESET_NAMES.includes(t.cut.quality.name) ? t.cut.quality.name : ''}
@@ -176,7 +176,7 @@
               const v = (e.currentTarget as HTMLSelectElement).value;
               if (v) {
                 t.cut.quality.name = v;
-                t.cut.quality.params = QUALITY_PRESETS[v];
+                t.cut.quality.params = { ...QUALITY_PRESETS[v] };
               }
             }}
           >
@@ -188,9 +188,45 @@
             {/each}
           </select>
         </label>
-        <label class="cut-field params-field" title="Comma-separated quality parameters (editable for custom)">
-          params
-          <input type="text" bind:value={t.cut.quality.params} />
+      </li>
+      <li class="details" class:active={store.activeId === t.id}>
+        <label class="cut-field" title="Surface roughness target Ra (μm). Sample values: 0.04 (fine), 0.70 (rough).">
+          roughness
+          <span class="with-unit">
+            <input type="number" step="0.01" min="0" bind:value={t.cut.quality.params.roughness} />
+            <span class="unit">μm</span>
+          </span>
+        </label>
+        <label class="cut-field" title="Machining allowance (μm) that drives multi-pass strategy. Sample values: 1.50 (fine), 12.50 (rough).">
+          allowance
+          <span class="with-unit">
+            <input type="number" step="0.01" min="0" bind:value={t.cut.quality.params.allowance} />
+            <span class="unit">μm</span>
+          </span>
+        </label>
+        <label class="cut-field" title="Cut-sequencing parameter. Purpose not fully documented; observed values in samples: 1.00, 5.00.">
+          sequencing
+          <input type="number" step="0.01" min="0" bind:value={t.cut.quality.params.sequencing} />
+        </label>
+      </li>
+      <li class="details flags-row" class:active={store.activeId === t.id}>
+        <label class="cut-field flag-field" title="Flag A — purpose not fully documented; observed value in samples: F.">
+          <span class="flag-label">
+            <input type="checkbox" bind:checked={t.cut.quality.params.flagA} />
+            flag A
+          </span>
+        </label>
+        <label class="cut-field flag-field" title="Flag B — purpose not fully documented; observed value in samples: F.">
+          <span class="flag-label">
+            <input type="checkbox" bind:checked={t.cut.quality.params.flagB} />
+            flag B
+          </span>
+        </label>
+        <label class="cut-field flag-field" title="Flag C — purpose not fully documented; observed value in samples: F.">
+          <span class="flag-label">
+            <input type="checkbox" bind:checked={t.cut.quality.params.flagC} />
+            flag C
+          </span>
         </label>
       </li>
       {/if}
@@ -241,7 +277,15 @@
     font-size: 0.8rem; padding: 0.15rem 0.3rem;
     width: 100%; min-width: 0; box-sizing: border-box;
   }
-  .params-field { flex: 3 1 0; }
+  .flag-field { flex: 1 1 0; }
+  .flag-field .flag-label {
+    display: inline-flex; align-items: center; gap: 0.35rem;
+    font-size: 0.8rem; color: #333;
+  }
+  .flag-field input[type="checkbox"] {
+    width: auto; min-width: 0; padding: 0;
+    margin: 0;
+  }
 
   /* Input + unit suffix (mm) as one combined field */
   .with-unit { display: flex; align-items: center; gap: 0.25rem; }

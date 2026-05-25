@@ -24,12 +24,12 @@ describe('generatePierceSheet', () => {
     const jobs: SblJob[] = [
       {
         workName: 'outer',
-        cut: { cutType: 'open_contour', comp: 'punch', pierceDiameter: 2.5, quality: { name: 'QN1', params: '' } },
+        cut: { cutType: 'open_contour', comp: 'punch', pierceDiameter: 2.5, quality: { name: 'QN1', params: { roughness: 0.04, allowance: 1.5, sequencing: 1.0, flagA: false, flagB: false, flagC: false } } },
         startPoint: { x: -3.000, y: -6.485 },
       },
       {
         workName: 'pocket1',
-        cut: { cutType: 'pocketing', comp: 'die', pierceDiameter: 1.0, quality: { name: 'QN1', params: '' } },
+        cut: { cutType: 'pocketing', comp: 'die', pierceDiameter: 1.0, quality: { name: 'QN1', params: { roughness: 0.04, allowance: 1.5, sequencing: 1.0, flagA: false, flagB: false, flagC: false } } },
         startPoint: { x: 10.5, y: 5.2 },
       },
     ];

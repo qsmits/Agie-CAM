@@ -1,4 +1,4 @@
-import type { PieceSetup, SblJob } from './types';
+import { paramsToString, type PieceSetup, type SblJob } from './types';
 
 /**
  * Emit a JEScript .SBL file for an Agie Easycut / AgieVision job.
@@ -82,7 +82,7 @@ function emitJobSub(lines: string[], piece: PieceSetup, job: SblJob, subNum: num
   workAttr(lines, group, work, 'ID_PUNCH', punch, /* literalValue */ true);
   workAttr(lines, group, work, 'ID_WORKCOND', `"1"`);
   lines.push('');
-  lines.push(`   ok=JE_CreateQuality(je_piece,"${quality.name}","${quality.params}",je_q1)`);
+  lines.push(`   ok=JE_CreateQuality(je_piece,"${quality.name}","${paramsToString(quality.params)}",je_q1)`);
   workAttr(lines, group, work, 'ID_QUALITY', 'je_q1', true);
   workAttr(lines, group, work, 'ID_THREAD', `"${piece.thread}"`);
   workAttr(lines, group, work, 'ID_ENTRYMODE', 'c_entlib', true);

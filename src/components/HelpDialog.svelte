@@ -122,16 +122,23 @@
 
           <dt>quality / params</dt>
           <dd>
-            Surface-quality preset name and the comma-separated parameter
-            string. From the dump samples:
+            Surface-quality preset name plus six structured fields
+            (three numbers + three T/F flags) that get serialised into a
+            comma-separated string when the SBL is emitted. From the dump
+            samples:
             <ul>
-              <li><code>QN1</code> / <code>0.04,1.50,1.00,F,F,F</code> — fine finish</li>
-              <li><code>Contour</code> / <code>0.04,1.50,1.00,F,F,F</code> — general open contour</li>
-              <li><code>Ra07</code> / <code>0.70,12.50,5.00,F,F,F</code> — rough, larger machining allowance</li>
+              <li><code>QN1</code> → <code>0.04,1.50,1.00,F,F,F</code> — fine finish</li>
+              <li><code>Contour</code> → <code>0.04,1.50,1.00,F,F,F</code> — general open contour</li>
+              <li><code>Ra07</code> → <code>0.70,12.50,5.00,F,F,F</code> — rough, larger machining allowance</li>
             </ul>
-            The first number is roughness target (μm), the second is the
-            machining allowance (μm) that drives multi-pass strategy, the
-            third controls cut sequencing. The machine's controller
+            Selecting a preset name fills all six fields; you can then
+            tweak any individually for a one-off variant. The first number
+            is roughness target Ra (μm), the second is the machining
+            allowance (μm) that drives multi-pass strategy, the third
+            controls cut sequencing. The three flags (A/B/C) and the
+            sequencing field's full meaning are not documented in the
+            sources we have — every sample SBL ships them as
+            <code>1.00, F, F, F</code>. The machine's controller
             automatically generates rough + skim + finish passes from these
             parameters — we don't author them per pass.
           </dd>

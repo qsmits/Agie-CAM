@@ -1,6 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import { emitSbl, resolveCompSide } from '../src/sbl/emit';
-import type { PieceSetup, SblJob } from '../src/sbl/types';
+import {
+  paramsToString,
+  stringToParams,
+  QUALITY_PRESETS,
+  type PieceSetup,
+  type SblJob,
+} from '../src/sbl/types';
 
 const piece: PieceSetup = {
   partName: 'TEST',
@@ -17,7 +23,7 @@ const job1: SblJob = {
     cutType: 'open_contour',
     comp: 'punch',
     pierceDiameter: 2.3,
-    quality: { name: 'QN1', params: '0.04,1.50,1.00,F,F,F' },
+    quality: { name: 'QN1', params: { roughness: 0.04, allowance: 1.5, sequencing: 1.0, flagA: false, flagB: false, flagC: false } },
   },
   startPoint: { x: -3, y: -6.485 },
   ccw: true,
@@ -47,7 +53,7 @@ describe('emitSbl', () => {
         cutType: 'pocketing',
         comp: 'die',
         pierceDiameter: 1.0,
-        quality: { name: 'QN1', params: '0.04,1.50,1.00,F,F,F' },
+        quality: { name: 'QN1', params: { roughness: 0.04, allowance: 1.5, sequencing: 1.0, flagA: false, flagB: false, flagC: false } },
       },
       startPoint: { x: 5, y: 10 },
       ccw: true,
@@ -74,7 +80,7 @@ describe('emitSbl', () => {
   it('uses the cut.quality preset name + params', () => {
     const s = emitSbl(piece, [{
       ...job1,
-      cut: { ...job1.cut, quality: { name: 'Ra07', params: '0.70,12.50,5.00,F,F,F' } },
+      cut: { ...job1.cut, quality: { name: 'Ra07', params: { roughness: 0.70, allowance: 12.5, sequencing: 5.0, flagA: false, flagB: false, flagC: false } } },
     }]);
     expect(s).toContain(`JE_CreateQuality(je_piece,"Ra07","0.70,12.50,5.00,F,F,F",je_q1)`);
   });
@@ -104,5 +110,33 @@ describe('emitSbl', () => {
     const s = emitSbl(piece, [job1]);
     expect(s).toContain('OPEN CONTOUR');
     expect(s).not.toContain('POCKET');
+  });
+});
+
+describe('paramsToString', () => {
+  it('emits the known preset wire formats exactly', () => {
+    expect(paramsToString(QUALITY_PRESETS.QN1)).toBe('0.04,1.50,1.00,F,F,F');
+    expect(paramsToString(QUALITY_PRESETS.Contour)).toBe('0.04,1.50,1.00,F,F,F');
+    expect(paramsToString(QUALITY_PRESETS.Ra07)).toBe('0.70,12.50,5.00,F,F,F');
+  });
+});
+
+describe('stringToParams', () => {
+  it('round-trips each known preset', () => {
+    for (const name of ['QN1', 'Contour', 'Ra07'] as const) {
+      const p = QUALITY_PRESETS[name];
+      expect(stringToParams(paramsToString(p))).toEqual(p);
+    }
+  });
+
+  it('parses a 3-field string with all flags defaulting to false', () => {
+    expect(stringToParams('0.04,1.50,1.00')).toEqual({
+      roughness: 0.04,
+      allowance: 1.5,
+      sequencing: 1.0,
+      flagA: false,
+      flagB: false,
+      flagC: false,
+    });
   });
 });

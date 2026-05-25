@@ -1,6 +1,6 @@
 import { pieceStore } from '../stores/piece.svelte';
 import { toolpathsStore, type Toolpath } from '../stores/toolpaths.svelte';
-import type { PieceSetup } from '../sbl/types';
+import { stringToParams, type PieceSetup } from '../sbl/types';
 
 /** Wire format for persisted projects.  Bumped on breaking schema changes. */
 export const PROJECT_VERSION = 1;
@@ -45,7 +45,16 @@ export function applyProject(p: SerializedProject): boolean {
   if (p.version !== PROJECT_VERSION) return false;
   pieceStore.setup = { ...p.piece };
   toolpathsStore.tolerance = p.tolerance;
-  toolpathsStore.toolpaths = structuredClone(p.toolpaths) as Toolpath[];
+  const cloned = structuredClone(p.toolpaths) as Toolpath[];
+  // Backward compat: older projects stored quality.params as a raw
+  // comma-separated string.  Upgrade in-place to the structured form.
+  for (const tp of cloned) {
+    const q = tp.cut?.quality as { name: string; params: unknown } | undefined;
+    if (q && typeof q.params === 'string') {
+      q.params = stringToParams(q.params);
+    }
+  }
+  toolpathsStore.toolpaths = cloned;
   toolpathsStore.activeId = toolpathsStore.toolpaths[0]?.id ?? null;
   return true;
 }

@@ -116,6 +116,6 @@
   h2 { margin: 0 0 0.5rem; font-size: 0.9rem; color: #444; }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-bottom: 0.4rem; }
   .col-2 { grid-column: span 2; }
-  label { display: flex; flex-direction: column; font-size: 0.75rem; color: #666; gap: 0.15rem; }
-  input, select { font-size: 0.85rem; padding: 0.2rem 0.3rem; }
+  label { display: flex; flex-direction: column; font-size: 0.75rem; color: #666; gap: 0.15rem; min-width: 0; }
+  input, select { font-size: 0.85rem; padding: 0.2rem 0.3rem; width: 100%; min-width: 0; box-sizing: border-box; }
 </style>
