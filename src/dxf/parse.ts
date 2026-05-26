@@ -1,5 +1,5 @@
 import DxfParser from 'dxf-parser';
-import type { DxfDocument, Entity, Point, Bounds, PolylineVertex, DimensionAnnotation } from './types';
+import type { DxfDocument, Entity, Point, Bounds, PolylineVertex, DimensionAnnotation, PointMarker } from './types';
 import { tessellateSpline, tessellateEllipse } from './tessellate';
 
 const SUPPORTED = new Set([
@@ -146,11 +146,14 @@ export function parseDxf(filename: string, text: string): DxfDocument {
 
   const entities: Entity[] = [];
   const annotations: DimensionAnnotation[] = [];
+  const points: PointMarker[] = [];
   const skippedMap = new Map<string, number>();
   let counter = 0;
   const nextId = (handle?: string | number) => handle != null ? `h${handle}` : `e${++counter}`;
   let annCounter = 0;
   const nextAnnId = (handle?: string | number) => handle != null ? `dim-h${handle}` : `dim-${++annCounter}`;
+  let ptCounter = 0;
+  const nextPtId = (handle?: string | number) => handle != null ? `pt-h${handle}` : `pt-${++ptCounter}`;
 
   // Block table: blockName → raw entities of that block. Used by INSERT.
   const blocks = new Map<string, RawBlock>();
@@ -228,6 +231,19 @@ export function parseDxf(filename: string, text: string): DxfDocument {
       };
       if (re.anchorPoint) ann.anchorPoint = { x: re.anchorPoint.x, y: re.anchorPoint.y };
       annotations.push(ann);
+      continue;
+    }
+    // POINT → small × marker (commonly used to mark pierce centers or
+    // feature midpoints).  Not a cut path.  dxf-parser returns it with
+    // a `position` field.
+    if (re.type === 'POINT') {
+      const p = re.position ?? re.center;   // be defensive
+      if (!p) continue;
+      points.push({
+        id: nextPtId(re.handle),
+        layer: re.layer ?? '0',
+        position: { x: p.x, y: p.y },
+      });
       continue;
     }
     if (!SUPPORTED.has(re.type)) {
@@ -334,6 +350,7 @@ export function parseDxf(filename: string, text: string): DxfDocument {
     bounds: computeBounds(entities),
     skipped: [...skippedMap.entries()].map(([type, count]) => ({ type, count })),
     annotations,
+    points,
   };
 }
 

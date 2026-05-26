@@ -310,6 +310,20 @@
     {/if}
   {/each}
 
+  <!-- POINT markers: small grey × at each DXF POINT entity.  Often used in
+       CAD to mark pierce-hole centers or feature midpoints; not a cut path.
+       Pointer-events: none so they don't intercept clicks. -->
+  {#each doc.points ?? [] as pt (pt.id)}
+    {#if layersStore.isVisible(pt.layer)}
+      {@const px = tx(pt.position.x)}
+      {@const py = ty(pt.position.y)}
+      <line x1={px - 4} y1={py - 4} x2={px + 4} y2={py + 4}
+            stroke="#888" stroke-width="1.2" opacity="0.6" pointer-events="none" />
+      <line x1={px - 4} y1={py + 4} x2={px + 4} y2={py - 4}
+            stroke="#888" stroke-width="1.2" opacity="0.6" pointer-events="none" />
+    {/if}
+  {/each}
+
   {#each overlays as overlay, ovIdx (ovIdx)}
     {#if overlay.offsetSegs}
       {#each overlay.offsetSegs as seg, i (i)}

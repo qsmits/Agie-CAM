@@ -49,10 +49,20 @@ export type DimensionAnnotation = {
   text: string;
 };
 
+/** A DXF POINT entity, rendered as a small × marker for visual reference
+ *  (commonly used by CAD designers to mark pierce-hole centers, feature
+ *  midpoints, or other reference dots).  Not a cut path. */
+export type PointMarker = {
+  id: string;
+  layer: string;
+  position: Point;
+};
+
 export type DxfDocument = {
   filename: string;
   entities: Entity[];
   bounds: Bounds;
   skipped: { type: string; count: number }[];
   annotations: DimensionAnnotation[];
+  points: PointMarker[];
 };
