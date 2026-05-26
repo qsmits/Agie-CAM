@@ -42,6 +42,27 @@
       <section>
         <h3>Piece setup (top of the sidebar)</h3>
         <dl>
+          <dt>post-processor</dt>
+          <dd>Selects the formatting flavour for the emitted <code>.iso</code>
+              files. Two built-ins:
+              <ul>
+                <li><strong>dxf2gcode (Agie classic)</strong> — matches the
+                    dxf2gcode output our reference SBL workflow uses
+                    (<code>reference/testprogramma.iso</code>): N-numbers
+                    start at <code>N5</code> stepping by 2, coordinates
+                    right-justified to 10 columns with 6 decimals, lines end
+                    with <code>"; "</code>. This is the default.</li>
+                <li><strong>Esprit</strong> — matches the Esprit-generated
+                    samples from the OS/2 machine dump
+                    (<code>reference/sample-machine-ISOAK600.iso</code>):
+                    optional <code>( WORK.ISO )</code> comment header,
+                    N-numbers start at <code>N0001</code> stepping by 1
+                    (zero-padded to 4 digits), compact coordinates with
+                    trailing zeros trimmed, lines end with <code>" ;"</code>.</li>
+              </ul>
+              The companion <code>.SBL</code> script is identical in both
+              cases; only the geometry <code>.iso</code> files differ.</dd>
+
           <dt>name</dt>
           <dd>Used as the <code>.SBL</code> filename and as the <code>ID_NOMEOBJ</code>
               attribute on the piece. The machine UI shows this as the job name.</dd>

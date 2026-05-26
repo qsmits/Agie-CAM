@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import { allocateFilenames } from '../gcode/filename';
 import { emitMoves, emitFile } from '../gcode/emit';
+import { getProfile } from '../gcode/profile';
 import { emitSbl } from '../sbl/emit';
 import { generatePierceSheet } from './pierce-sheet';
 import type { SblJob } from '../sbl/types';
@@ -36,6 +37,10 @@ function buildFiles(
   const out = new Map<string, string>();
   const named = allocateFilenames(doc.filename, toolpaths.map((t) => ({ id: t.id, name: t.name })));
 
+  // Look up the post-processor profile once; unknown IDs fall back to the
+  // default so old projects without a `profile` field still export cleanly.
+  const profile = getProfile(pieceStore.setup.profile);
+
   const sblJobs: SblJob[] = [];
 
   for (const t of toolpaths) {
@@ -46,9 +51,11 @@ function buildFiles(
     }
     const moves = emitMoves(resolved.walk, {
       circleStartAngle: resolved.kind === 'closed' ? resolved.circleStartAngle : undefined,
+      profile,
     });
-    const text = emitFile({ start: resolved.startPoint, moves });
     const fn = named.find((n) => n.id === t.id)!.filename;
+    const workname = fn.replace(/\.iso$/i, '');
+    const text = emitFile({ start: resolved.startPoint, moves }, profile, workname);
     out.set(fn, text);
 
     // Collect for the SBL companion script.  For closed chains, signed area
@@ -61,7 +68,7 @@ function buildFiles(
     // .SBL start point and the drilling sheet reference this.
     const piercePoint = t.piercePoint ?? resolved.startPoint;
     sblJobs.push({
-      workName: fn.replace(/\.iso$/i, ''),
+      workName: workname,
       cut: t.cut,
       startPoint: piercePoint,
       ccw,

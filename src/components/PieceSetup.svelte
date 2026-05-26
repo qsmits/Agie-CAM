@@ -1,5 +1,9 @@
 <script lang="ts">
   import { pieceStore } from '../stores/piece.svelte';
+  import { PROFILES } from '../gcode/profile';
+
+  // Profile entries for the dropdown.  Order is stable (insertion order).
+  const PROFILE_ENTRIES = Object.values(PROFILES);
 
   // Full material catalog from /VMI_DATA/CUT/TECHDB/MACHINES.INI on the dump.
   // Localized labels (DE/FR/IT) shown in the option tooltip.
@@ -52,6 +56,17 @@
 
 <section>
   <h2>Piece setup</h2>
+  <div class="row">
+    <label class="col-2" title="Post-processor profile: controls the format of the .iso files written for the machine. Hover an option for a description.">
+      post-processor
+      <select bind:value={p.profile}>
+        {#each PROFILE_ENTRIES as profile (profile.id)}
+          <option value={profile.id} title={profile.description}>{profile.name}</option>
+        {/each}
+      </select>
+    </label>
+  </div>
+
   <div class="row">
     <label class="col-2">
       name

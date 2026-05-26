@@ -13,6 +13,9 @@ export type PieceSetup = {
   /** ID_VALRETP — upper-guide retract Z for traversal moves between cuts.
    *  Must clear the tallest fixture obstacle (vise jaw, clamp, etc.). */
   retractZ: number;
+  /** Post-processor profile ID controlling the .iso emitter formatting.
+   *  See src/gcode/profile.ts.  Unknown values fall back to the default. */
+  profile: string;
 };
 
 /** Per-toolpath cut setup. */
@@ -125,6 +128,7 @@ export const DEFAULT_PIECE: PieceSetup = {
   posY: 0,
   safeZ: 3.0,
   retractZ: 30.0,
+  profile: 'dxf2gcode',
 };
 
 export const DEFAULT_CUT: CutSetup = {

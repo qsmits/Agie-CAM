@@ -17,6 +17,7 @@ const piece: PieceSetup = {
   posY: 0,
   safeZ: 3.0,
   retractZ: 30.0,
+  profile: 'dxf2gcode',
 };
 
 const job1: SblJob = {
