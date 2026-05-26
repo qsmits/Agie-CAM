@@ -196,7 +196,24 @@
 
   function onPiercePick(p: Point) {
     const active = toolpathsStore.active();
-    if (active) toolpathsStore.setPiercePoint(active.id, p);
+    if (!active) return;
+    // Snap to a POINT marker if there's one within ~2 mm of the click —
+    // designers commonly drop POINTs exactly where they want pierce holes.
+    const doc = documentStore.doc;
+    if (doc?.points?.length) {
+      const SNAP_MM = 2.0;
+      let best: Point | null = null;
+      let bestD = SNAP_MM;
+      for (const pt of doc.points) {
+        const d = Math.hypot(p.x - pt.position.x, p.y - pt.position.y);
+        if (d <= bestD) { bestD = d; best = { x: pt.position.x, y: pt.position.y }; }
+      }
+      if (best) {
+        toolpathsStore.setPiercePoint(active.id, best);
+        return;
+      }
+    }
+    toolpathsStore.setPiercePoint(active.id, p);
   }
 
   function onSelectToolpath(id: string) {

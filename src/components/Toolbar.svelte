@@ -5,10 +5,12 @@
   import { downloadProjectFile, loadProjectFromText, clearSaved, applyProjectFromText, PROJECT_EXTENSION } from '../io/project';
   import { loadDxfFromText } from '../io/load-dxf';
   import HelpDialog from './HelpDialog.svelte';
+  import DxfInfoDialog from './DxfInfoDialog.svelte';
 
   let busy = $state(false);
   let message = $state<string | null>(null);
   let helpOpen = $state(false);
+  let infoOpen = $state(false);
   let projectFileInput = $state<HTMLInputElement | null>(null);
 
   async function openFile(file: File) {
@@ -136,12 +138,19 @@
     style="display: none"
   />
 
+  <button
+    class="info"
+    onclick={() => (infoOpen = true)}
+    disabled={!documentStore.doc}
+    title="What was parsed / skipped from the loaded DXF"
+  >i</button>
   <button class="help" onclick={() => (helpOpen = true)} title="Settings reference (what each field does)">?</button>
 
   {#if message}<span class="msg">{message}</span>{/if}
 </header>
 
 <HelpDialog open={helpOpen} onClose={() => (helpOpen = false)} />
+<DxfInfoDialog open={infoOpen} onClose={() => (infoOpen = false)} />
 
 <style>
   .toolbar { display: flex; align-items: center; gap: 1rem; padding: 0.5rem 1rem;
@@ -165,6 +174,9 @@
   button:disabled { cursor: not-allowed; opacity: 0.5; }
   .help { width: 1.8rem; padding: 0.2rem; border-radius: 50%; font-weight: 600; color: #4a6fcc; border: 1px solid #4a6fcc; background: white; }
   .help:hover { background: #4a6fcc; color: white; }
+  .info { width: 1.8rem; padding: 0.2rem; border-radius: 50%; font-weight: 600; color: #2a8060; border: 1px solid #2a8060; background: white; font-family: serif; font-style: italic; }
+  .info:hover:not(:disabled) { background: #2a8060; color: white; }
+  .info:disabled { opacity: 0.4; cursor: not-allowed; }
   .divider { width: 1px; height: 1.5rem; background: #ccc; }
   .project-btn { padding: 0.3rem 0.6rem; font-size: 0.85rem; background: white; color: #222; border: 1px solid #aaa; border-radius: 3px; cursor: pointer; }
   .project-btn:hover:not(:disabled) { background: #eee; }
