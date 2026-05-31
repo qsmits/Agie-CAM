@@ -2,7 +2,7 @@ import { pieceStore } from '../stores/piece.svelte';
 import { toolpathsStore, type Toolpath } from '../stores/toolpaths.svelte';
 import { layersStore } from '../stores/layers.svelte';
 import { documentStore } from '../stores/document.svelte';
-import { DEFAULT_PIECE, stringToParams, type PieceSetup } from '../sbl/types';
+import { DEFAULT_CUT, DEFAULT_PIECE, stringToParams, type PieceSetup } from '../sbl/types';
 
 /** Wire format for persisted projects.  Bumped on breaking schema changes. */
 export const PROJECT_VERSION = 2;
@@ -83,6 +83,14 @@ export function applyProject(p: SerializedProject): boolean {
     }
     // toleranceOverride was removed; silently drop it from old projects.
     delete (tp as unknown as { toleranceOverride?: unknown }).toleranceOverride;
+    // Fill in fields added since v2 with sensible defaults.  Projects
+    // saved before these fields existed used a c_entlib SBL with no
+    // baked-in lead-in geometry — which would not load correctly.
+    // Migrating to perpendicular fixes that silently.
+    if (tp.cut?.sepCut === undefined) tp.cut.sepCut = DEFAULT_CUT.sepCut;
+    if (tp.cut?.passes === undefined) tp.cut.passes = DEFAULT_CUT.passes;
+    if (tp.cut?.entry === undefined) tp.cut.entry = { ...DEFAULT_CUT.entry };
+    if (tp.cut?.exit === undefined) tp.cut.exit = { ...DEFAULT_CUT.exit };
   }
   toolpathsStore.toolpaths = cloned;
   toolpathsStore.activeId = toolpathsStore.toolpaths[0]?.id ?? null;

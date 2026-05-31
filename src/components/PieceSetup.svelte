@@ -56,16 +56,18 @@
 
 <section>
   <h2>Piece setup</h2>
-  <div class="row">
-    <label class="col-2" title="Post-processor profile: controls the format of the .iso files written for the machine. Hover an option for a description.">
-      post-processor
-      <select bind:value={p.profile}>
-        {#each PROFILE_ENTRIES as profile (profile.id)}
-          <option value={profile.id} title={profile.description}>{profile.name}</option>
-        {/each}
-      </select>
-    </label>
-  </div>
+  {#if PROFILE_ENTRIES.length > 1}
+    <div class="row">
+      <label class="col-2" title="Post-processor profile: controls the format of the .iso files written for the machine. Hover an option for a description.">
+        post-processor
+        <select bind:value={p.profile}>
+          {#each PROFILE_ENTRIES as profile (profile.id)}
+            <option value={profile.id} title={profile.description}>{profile.name}</option>
+          {/each}
+        </select>
+      </label>
+    </div>
+  {/if}
 
   <div class="row">
     <label class="col-2">

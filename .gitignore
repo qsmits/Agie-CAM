@@ -8,3 +8,10 @@ test-results/
 playwright-report/
 .env.local
 release/
+
+# Proprietary AGIE files extracted from the machine's OS/2 hard-disk dump.
+# These are kept locally for development reference but cannot be redistributed.
+reference/
+
+# Ad-hoc test bundles for the machine — operator-staging, not source.
+test-entper/

@@ -1,4 +1,8 @@
-import { paramsToString, type PieceSetup, type SblJob } from './types';
+import { paramsToString, ENTRY_MODE_SBL, type PieceSetup, type SblJob } from './types';
+import {
+  AGIE_DEFAULT_PIECE_STRATEGY,
+  AGIE_DEFAULT_STARTPOINT_PLANE,
+} from './machine-defaults';
 
 /**
  * Emit a JEScript .SBL file for an Agie Easycut / AgieVision job.
@@ -8,6 +12,7 @@ import { paramsToString, type PieceSetup, type SblJob } from './types';
  *   sub SetOrigin   ... piece-level attributes ...   end sub
  *   sub Sub1        ... WORK creation + start point per toolpath ...   end sub
  *   sub Sub2        ...   end sub
+ *   sub main        ... JE_Initiate, call subs, JE_ClosePiece ... end sub
  *
  * The geometry file referenced from each WORK uses the convention
  * "AGIE.USING_<workName>.ISO" (matches the samples from the OS/2 dump).
@@ -19,12 +24,12 @@ export function emitSbl(piece: PieceSetup, jobs: SblJob[]): string {
   lines.push('');
   lines.push('sub SetOrigin');
   lines.push('');
-  pieceAttr(lines, 'ID_HEIGHT', String(piece.height));
+  pieceAttr(lines, 'ID_HEIGHT', piece.height);
   pieceAttr(lines, 'ID_NOMEOBJ', piece.partName);
   pieceAttr(lines, 'ID_MATERIAL', piece.material);
   pieceAttr(lines, 'ID_THREAD', piece.thread);
-  pieceAttr(lines, 'ID_POSX', String(piece.posX));
-  pieceAttr(lines, 'ID_POSY', String(piece.posY));
+  pieceAttr(lines, 'ID_POSX', piece.posX);
+  pieceAttr(lines, 'ID_POSY', piece.posY);
   pieceAttr(lines, 'ID_POSZ', '0');
   pieceAttr(lines, 'ID_ROTATION', '0');
   pieceAttr(lines, 'ID_DIML', '0');
@@ -32,8 +37,12 @@ export function emitSbl(piece: PieceSetup, jobs: SblJob[]): string {
   pieceAttr(lines, 'ID_POSPOSX', '0');
   pieceAttr(lines, 'ID_POSPOSY', '0');
   pieceAttr(lines, 'ID_POSPOSZ', '0');
-  pieceAttr(lines, 'ID_VALSECP', String(piece.safeZ));
-  pieceAttr(lines, 'ID_VALRETP', String(piece.retractZ));
+  pieceAttr(lines, 'ID_VALSECP', piece.safeZ);
+  pieceAttr(lines, 'ID_VALRETP', piece.retractZ);
+  lines.push('');
+  lines.push('   ok=JE_GenerateAttrib(c_tecauto,c_tecauto_t)');
+  lines.push('   ok=JE_GenerateAttrib(c_tecassign,c_tecass_fi)');
+  lines.push('   ok=JE_GenerateAttrib(c_tecalert,c_tecalert_sea)');
   lines.push('');
   lines.push('end sub');
   lines.push('');
@@ -42,18 +51,31 @@ export function emitSbl(piece: PieceSetup, jobs: SblJob[]): string {
     emitJobSub(lines, piece, job, i + 1);
   });
 
+  emitMainSub(lines, jobs.length);
+
   return lines.join('\n');
 }
 
-function pieceAttr(lines: string[], key: string, value: string): void {
-  lines.push(`   ok=JE_AttribObject(PIECE,SETATTR,je_piece,NULL,NULL,NULL,${key},"${value}",je_dim)`);
+function q(value: string | number): string {
+  return `"${String(value).replace(/"/g, '""')}"`;
 }
 
-/** Map operator intent (punch/die/none) + traversal direction → SBL constant. */
-export function resolveCompSide(comp: 'punch' | 'die' | 'none', ccw?: boolean): 'c_left' | 'c_right' | 'c_open' {
+function pieceAttr(lines: string[], key: string, value: string | number): void {
+  lines.push(`   ok=JE_AttribObject(PIECE,SETATTR,je_piece,NULL,NULL,NULL,${key},${q(value)},je_dim)`);
+}
+
+/** Map comp value (+ traversal direction for intent-based values) to the SBL
+ *  constant.  Explicit 'left' / 'right' pass through verbatim. */
+export function resolveCompSide(
+  comp: 'punch' | 'die' | 'left' | 'right' | 'none',
+  ccw?: boolean,
+): 'c_left' | 'c_right' | 'c_open' {
   if (comp === 'none') return 'c_open';
-  // CCW (interior on left of travel):  punch → wire outside → c_right; die → c_left.
-  // CW  (interior on right of travel): punch → wire outside → c_left;  die → c_right.
+  if (comp === 'left') return 'c_left';
+  if (comp === 'right') return 'c_right';
+  // Intent-based: derive side from traversal direction.
+  // CCW (interior on left of travel):  punch -> wire outside -> c_right; die -> c_left.
+  // CW  (interior on right of travel): punch -> wire outside -> c_left;  die -> c_right.
   // Open chains (ccw undefined): default to the CCW interpretation; operator
   // can flip in CAD by reversing chain direction (R key) if it's wrong.
   const isCCW = ccw !== false;
@@ -61,11 +83,36 @@ export function resolveCompSide(comp: 'punch' | 'die' | 'none', ccw?: boolean): 
   return isCCW ? 'c_left' : 'c_right';   // die
 }
 
+/** SBL cycle label + ID_PUNCH value + optional ID_SORTOF for a given cut type
+ *  and pass position.  For 'non_collar_contour' the wire side is fixed by
+ *  convention (c_punch), not derived from traversal direction.  For pockets,
+ *  SORTOF distinguishes single-pass (c_pocketing), rough first pass of
+ *  multi-pass (c_pocketing1), and finish/skim later passes (c_pocketing2). */
+function cycleConfig(
+  cutType: 'open_contour' | 'pocketing' | 'non_collar_contour',
+  comp: 'punch' | 'die' | 'left' | 'right' | 'none',
+  ccw?: boolean,
+  passIndex: number = 1,
+  passOf: number = 1,
+): { label: string; punch: string; sortOf?: string } {
+  if (cutType === 'pocketing') {
+    const punch = resolveCompSide(comp, ccw);
+    if (passOf <= 1) return { label: 'POCKET', punch, sortOf: 'c_pocketing' };
+    if (passIndex <= 1) return { label: 'POCKET Rough', punch, sortOf: 'c_pocketing1' };
+    return { label: 'POCKET Finish', punch, sortOf: 'c_pocketing2' };
+  }
+  if (cutType === 'non_collar_contour') {
+    return { label: 'NON-COLLAR CONTOUR', punch: 'c_punch' };
+  }
+  return { label: 'OPEN CONTOUR', punch: resolveCompSide(comp, ccw) };
+}
+
 function emitJobSub(lines: string[], piece: PieceSetup, job: SblJob, subNum: number): void {
   const group = piece.partName;
   const work = job.workName;
-  const label = job.cut.cutType === 'pocketing' ? 'POCKET' : 'OPEN CONTOUR';
-  const punch = resolveCompSide(job.cut.comp, job.ccw);
+  const { label, punch, sortOf } = cycleConfig(
+    job.cut.cutType, job.cut.comp, job.ccw, job.passIndex ?? 1, job.passOf ?? 1,
+  );
   const quality = job.cut.quality;
 
   lines.push(`sub Sub${subNum}`);
@@ -74,62 +121,89 @@ function emitJobSub(lines: string[], piece: PieceSetup, job: SblJob, subNum: num
   lines.push('');
 
   if (subNum === 1) {
-    lines.push(`   ok=JE_Create(GROUP,je_piece,"${group}",NULL)`);
+    lines.push(`   ok=JE_Create(GROUP,je_piece,${q(group)},NULL)`);
     lines.push('');
   }
-  lines.push(`   ok=JE_Create(WORK,je_piece,"${group}","${work}")`);
-  workAttr(lines, group, work, 'ID_GEOMETRY', `"AGIE.USING_${work}.ISO"`);
+  lines.push(`   ok=JE_Create(WORK,je_piece,${q(group)},${q(work)})`);
+  workAttr(lines, group, work, 'ID_GEOMETRY', `AGIE.USING_${work}.ISO`);
+  if (sortOf) workAttr(lines, group, work, 'ID_SORTOF', sortOf, true);
   workAttr(lines, group, work, 'ID_PUNCH', punch, /* literalValue */ true);
-  workAttr(lines, group, work, 'ID_WORKCOND', `"1"`);
+  workAttr(lines, group, work, 'ID_WORKCOND', '1');
   lines.push('');
-  lines.push(`   ok=JE_CreateQuality(je_piece,"${quality.name}","${paramsToString(quality.params)}",je_q1)`);
+  lines.push(`   ok=JE_CreateQuality(je_piece,${q(quality.name)},${q(paramsToString(quality.params))},je_q1)`);
   workAttr(lines, group, work, 'ID_QUALITY', 'je_q1', true);
-  workAttr(lines, group, work, 'ID_THREAD', `"${piece.thread}"`);
-  workAttr(lines, group, work, 'ID_ENTRYMODE', 'c_entlib', true);
-  workAttr(lines, group, work, 'ID_EXITMODE', 'c_entlib', true);
-  workAttr(lines, group, work, 'ID_HEIGHT', `"${piece.height}"`);
-  workAttr(lines, group, work, 'ID_POSX', `"0"`);
-  workAttr(lines, group, work, 'ID_POSY', `"0"`);
-  workAttr(lines, group, work, 'ID_SEPCUT', `"0"`);
-  workAttr(lines, group, work, 'ID_REVCUT', `"T"`);
-  workAttr(lines, group, work, 'ID_COMMPOINTENTRY', `"0"`);
-  workAttr(lines, group, work, 'ID_COMMPOINTEXIT', `"0"`);
-  workAttr(lines, group, work, 'ID_PRIORITY', `"${subNum * 10}"`);
+  workAttr(lines, group, work, 'ID_THREAD', piece.thread);
+  workAttr(lines, group, work, 'ID_ENTRYMODE', ENTRY_MODE_SBL[job.cut.entry.mode], true);
+  workAttr(lines, group, work, 'ID_EXITMODE', ENTRY_MODE_SBL[job.cut.exit.mode], true);
+  workAttr(lines, group, work, 'ID_HEIGHT', piece.height);
+  workAttr(lines, group, work, 'ID_POSX', '0');
+  workAttr(lines, group, work, 'ID_POSY', '0');
+  workAttr(lines, group, work, 'ID_SEPCUT', String(job.cut.sepCut));
+  workAttr(lines, group, work, 'ID_REVCUT', 'T');
+  workAttr(lines, group, work, 'ID_COMMPOINTENTRY', job.cut.entry.leadLength);
+  workAttr(lines, group, work, 'ID_COMMPOINTEXIT', job.cut.exit.leadLength);
+  workAttr(lines, group, work, 'ID_PRIORITY', String(subNum * 10));
+  // Corpus-universal attributes: present in nearly every sample SBL the
+  // previous owner ran successfully on this controller.  Hidden defaults
+  // for now (not exposed in the UI) — the values below match the dominant
+  // settings in reference/iso_corpus/*.SBL.
+  workAttr(lines, group, work, 'ID_RADIUSMINLA', 'T');
+  workAttr(lines, group, work, 'ID_I_TYPE', 'c_radius_rm', true);
+  workAttr(lines, group, work, 'ID_E_TYPE', 'c_radius_rm', true);
   lines.push('');
 
-  // Entry start point
-  lines.push(`   ok=JE_CreateStartPoint(WORK,"stp1",je_piece,"${group}","${work}")`);
+  // Entry start point.
+  lines.push(`   ok=JE_CreateStartPoint(WORK,${q('stp1')},je_piece,${q(group)},${q(work)})`);
   startAttr(lines, group, work, 'stp1', 'ID_POSX', job.startPoint.x.toFixed(3));
   startAttr(lines, group, work, 'stp1', 'ID_POSY', job.startPoint.y.toFixed(3));
-  workAttr(lines, group, work, 'ID_STPENTRY', `"stp1"`);
+  workAttr(lines, group, work, 'ID_STPENTRY', 'stp1');
   workAttr(lines, group, work, 'ID_STPOPEN', 'c_work', true);
+  startAttr(lines, group, work, 'stp1', 'ID_STP_PL', AGIE_DEFAULT_STARTPOINT_PLANE);
   startAttr(lines, group, work, 'stp1', 'ID_DIAMETER', String(job.cut.pierceDiameter));
 
-  // Exit start point (same coordinates by default in v1 — single pierce hole)
-  lines.push(`   ok=JE_CreateStartPoint(WORK,"stp2",je_piece,"${group}","${work}")`);
-  workAttr(lines, group, work, 'ID_STPEXIT', `"stp2"`);
+  // Exit start point (same coordinates by default in v1: one drilled hole).
+  lines.push(`   ok=JE_CreateStartPoint(WORK,${q('stp2')},je_piece,${q(group)},${q(work)})`);
+  workAttr(lines, group, work, 'ID_STPEXIT', 'stp2');
   workAttr(lines, group, work, 'ID_STPOPEX', 'c_work', true);
   startAttr(lines, group, work, 'stp2', 'ID_POSX', job.startPoint.x.toFixed(3));
   startAttr(lines, group, work, 'stp2', 'ID_POSY', job.startPoint.y.toFixed(3));
 
   lines.push('');
-  lines.push(`   ok=JE_GenerateCuts(WORK,je_piece,"${group}","${work}",ASDELETE,NULL)`);
-  lines.push(`   ok=JE_GenerateCuts(WORK,je_piece,"${group}","${work}",ASAGIE,NULL)`);
+  lines.push(`   ok=JE_GenerateCuts(WORK,je_piece,${q(group)},${q(work)},ASDELETE,NULL)`);
+  lines.push(`   ok=JE_GenerateCuts(WORK,je_piece,${q(group)},${q(work)},ASAGIE,NULL)`);
   lines.push('end sub');
   lines.push('');
 }
 
 function workAttr(
   lines: string[], group: string, work: string, key: string,
-  value: string, literalValue = false,
+  value: string | number, literalValue = false,
 ): void {
-  // value is either a literal (constant like c_open, je_q1) or a pre-quoted string ("text")
-  const v = literalValue ? value : value;
-  lines.push(`   ok=JE_AttribObject(WORK,SETATTR,je_piece,"${group}","${work}",NULL,${key},${v},je_dim)`);
+  // value is either a literal (constant like c_open, je_q1) or a string/number.
+  const v = literalValue ? value : q(value);
+  lines.push(`   ok=JE_AttribObject(WORK,SETATTR,je_piece,${q(group)},${q(work)},NULL,${key},${v},je_dim)`);
 }
 
 function startAttr(
-  lines: string[], group: string, work: string, stp: string, key: string, value: string,
+  lines: string[], group: string, work: string, stp: string, key: string, value: string | number,
 ): void {
-  lines.push(`   ok=JE_AttribObject(STARTPOINT,SETATTR,je_piece,"${group}","${work}","${stp}",${key},"${value}",je_dim)`);
+  lines.push(`   ok=JE_AttribObject(STARTPOINT,SETATTR,je_piece,${q(group)},${q(work)},${q(stp)},${key},${q(value)},je_dim)`);
+}
+
+function emitMainSub(lines: string[], jobCount: number): void {
+  lines.push('sub main');
+  lines.push(' ok=JE_Initiate');
+  lines.push(' if (ok=0) then');
+  lines.push('');
+  lines.push('   SetOrigin');
+  for (let i = 1; i <= jobCount; i++) {
+    lines.push(`   Sub${i}`);
+  }
+  lines.push('');
+  lines.push(`   ok=JE_AttribObject(PIECE,SETATTR,je_piece,je_grp,NULL,NULL,ID_STATEGY,${q(AGIE_DEFAULT_PIECE_STRATEGY)},je_dim)`);
+  lines.push('   ok=JE_ClosePiece(je_piece)');
+  lines.push(' else');
+  lines.push('   stop');
+  lines.push(' end if');
+  lines.push('end sub');
 }

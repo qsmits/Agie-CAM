@@ -1,10 +1,12 @@
 import JSZip from 'jszip';
-import { allocateFilenames } from '../gcode/filename';
+import { allocateFilenames, sanitizeFilenameStem } from '../gcode/filename';
 import { emitMoves, emitFile } from '../gcode/emit';
 import { getProfile } from '../gcode/profile';
 import { emitSbl } from '../sbl/emit';
+import { emitMpf, emitNcl, emitSbr } from '../sbl/bundle';
 import { generatePierceSheet } from './pierce-sheet';
 import type { SblJob } from '../sbl/types';
+import { validatePieceSetup, validateToolpathExport, type ExportValidationError } from './export-validation';
 import type { Toolpath } from '../stores/toolpaths.svelte';
 import { toolpathsStore } from '../stores/toolpaths.svelte';
 import { documentStore } from '../stores/document.svelte';
@@ -25,14 +27,14 @@ function isCCW(points: Point[]): boolean {
 export type ExportResult =
   | { kind: 'success'; count: number }
   | { kind: 'no-toolpaths' }
-  | { kind: 'invalid'; errors: { toolpath: string; reason: string }[] };
+  | { kind: 'invalid'; errors: ExportValidationError[] };
 
 function buildFiles(
   toolpaths: Toolpath[],
-): Map<string, string> | { kind: 'invalid'; errors: { toolpath: string; reason: string }[] } {
+): Map<string, string> | { kind: 'invalid'; errors: ExportValidationError[] } {
   const doc = documentStore.doc;
   if (!doc) return { kind: 'invalid', errors: [{ toolpath: '(none)', reason: 'no document loaded' }] };
-  const errors: { toolpath: string; reason: string }[] = [];
+  const errors: ExportValidationError[] = validatePieceSetup(pieceStore.setup);
 
   const out = new Map<string, string>();
   const named = allocateFilenames(doc.filename, toolpaths.map((t) => ({ id: t.id, name: t.name })));
@@ -49,41 +51,70 @@ function buildFiles(
       errors.push({ toolpath: t.name || t.id, reason: resolved.reason });
       continue;
     }
+    // Effective pierce point: explicit override else chain start. Both the
+    // .SBL start point and the drilling sheet reference this.
+    const piercePoint = t.piercePoint ?? resolved.startPoint;
+    const toolpathErrors = validateToolpathExport(t, resolved, piercePoint);
+    if (toolpathErrors.length) {
+      for (const reason of toolpathErrors) errors.push({ toolpath: t.name || t.id, reason });
+      continue;
+    }
+
     const moves = emitMoves(resolved.walk, {
       circleStartAngle: resolved.kind === 'closed' ? resolved.circleStartAngle : undefined,
       profile,
     });
-    const fn = named.find((n) => n.id === t.id)!.filename;
-    const workname = fn.replace(/\.iso$/i, '');
-    const text = emitFile({ start: resolved.startPoint, moves }, profile, workname);
-    out.set(fn, text);
-
-    // Collect for the SBL companion script.  For closed chains, signed area
-    // of nodePoints tells us traversal direction (used to map punch/die →
-    // c_left/c_right).  Open chains leave ccw undefined.
+    const baseFn = named.find((n) => n.id === t.id)!.filename;
+    const baseWorkname = baseFn.replace(/\.iso$/i, '');
+    // Multi-pass: emit one Sub per pass with workname `<base><passIndex>`,
+    // matching the naming convention from the corpus (e.g. N358T1, N358T2 for
+    // a 2-pass cut named N358T).  Each pass references its own .ISO file
+    // with byte-identical contents — controller-side SORTOF + per-pass tech
+    // tweaks differentiate rough from finish.  passes=1 keeps original naming.
+    const passes = Math.max(1, Math.min(4, t.cut.passes || 1));
     const ccw = resolved.kind === 'closed' && resolved.nodePoints.length >= 3
       ? isCCW(resolved.nodePoints)
       : undefined;
-    // Effective pierce point: explicit override else chain start.  Both the
-    // .SBL start point and the drilling sheet reference this.
-    const piercePoint = t.piercePoint ?? resolved.startPoint;
-    sblJobs.push({
-      workName: workname,
-      cut: t.cut,
-      startPoint: piercePoint,
-      ccw,
-    });
+    for (let pi = 1; pi <= passes; pi++) {
+      const workname = passes === 1 ? baseWorkname : `${baseWorkname}${pi}`;
+      const passFn = `${workname}.iso`;
+      const text = emitFile({ start: resolved.startPoint, moves }, profile, workname);
+      out.set(passFn, text);
+      sblJobs.push({
+        workName: workname,
+        cut: t.cut,
+        startPoint: piercePoint,
+        ccw,
+        passIndex: pi,
+        passOf: passes,
+      });
+    }
   }
   if (errors.length) return { kind: 'invalid', errors };
 
-  // Generate the companion .SBL and the operator's pierce-hole drilling
-  // sheet only when we have at least one valid toolpath.
+  // Generate the companion bundle files only when we have at least one valid
+  // toolpath.  The controller loads the .MPF, which points at the .SBR, which
+  // imports each AGIE.USING_<workname>.ISO logical name to its physical .ISO.
   if (sblJobs.length > 0) {
     const piece = pieceStore.setup;
-    const sblText = emitSbl(piece, sblJobs);
-    out.set(`${piece.partName}.SBL`, sblText);
-    const sheet = generatePierceSheet(piece, sblJobs);
-    out.set(`${piece.partName}-pierce-holes.txt`, sheet);
+    const basename = piece.partName;
+
+    out.set(`${basename}.SBL`, emitSbl(piece, sblJobs));
+    out.set(`${basename}.MPF`, emitMpf(basename));
+
+    const worknames = sblJobs.map((j) => j.workName);
+    out.set(`${basename}.SBR`, emitSbr(worknames));
+
+    // NCL lists every .ISO emitted above + the SBL + SBR (the MPF is the
+    // entry point and is conventionally excluded from its own manifest).
+    const isoFilenames = Array.from(out.keys()).filter((k) => /\.iso$/i.test(k));
+    out.set(`${basename}.NCL`, emitNcl(isoFilenames, basename));
+
+    // Pierce sheet: one entry per physical pierce hole (= per toolpath),
+    // not per pass.  Multi-pass uses the same hole for every pass.
+    const piercePassJobs = sblJobs.filter((j) => (j.passIndex ?? 1) === 1);
+    const sheet = generatePierceSheet(piece, piercePassJobs);
+    out.set(`${basename}-pierce-holes.txt`, sheet);
   }
   return out;
 }
@@ -95,17 +126,13 @@ export async function exportToolpaths(): Promise<ExportResult> {
   const built = buildFiles(selected);
   if ('kind' in built) return built;
 
-  if (built.size === 1) {
-    const [[filename, text]] = built;
-    downloadBlob(filename, new Blob([text], { type: 'text/plain' }));
-    return { kind: 'success', count: 1 };
-  }
-
+  // Always zip — a valid export is the full bundle (MPF + NCL + SBR + SBL +
+  // one or more ISOs + pierce sheet).
   const zip = new JSZip();
   for (const [name, text] of built) zip.file(name, text);
   const blob = await zip.generateAsync({ type: 'blob' });
-  const base = (documentStore.doc?.filename ?? 'export').replace(/\.dxf$/i, '');
-  downloadBlob(`${base}_export.zip`, blob);
+  const base = sanitizeFilenameStem((documentStore.doc?.filename ?? 'export').replace(/\.dxf$/i, ''), 'export');
+  downloadBlob(`${base}_bundle.zip`, blob);
   return { kind: 'success', count: built.size };
 }
 

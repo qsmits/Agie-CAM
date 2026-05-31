@@ -20,23 +20,76 @@ export type PieceSetup = {
 
 /** Per-toolpath cut setup. */
 export type CutSetup = {
-  cutType: 'open_contour' | 'pocketing';   // selects the "cycle" template
   /**
-   * Operator's intent for wire-diameter compensation:
-   *   - 'punch': keep the inside of the contour (e.g. cutting out a part).
-   *     Wire sits OUTSIDE the contour.
-   *   - 'die': keep the outside of the contour (e.g. cutting a hole).
-   *     Wire sits INSIDE the contour.
-   *   - 'none': no compensation (c_open).
-   *
-   * The actual ID_PUNCH value emitted (c_left vs c_right) is derived
-   * from this intent + the chain's traversal direction (CCW vs CW).
+   * Selects the SBL "cycle" template:
+   *   - 'open_contour'        — open chain, configurable compensation
+   *   - 'pocketing'           — closed chain forming a pocket / hole; wire
+   *                             cuts the boundary of a discarded interior
+   *   - 'non_collar_contour'  — closed chain enclosing the kept part; wire
+   *                             sits outside the contour (c_punch).  Used
+   *                             when cutting a piece OUT of the stock.
    */
-  comp: 'punch' | 'die' | 'none';
+  cutType: 'open_contour' | 'pocketing' | 'non_collar_contour';
+  /**
+   * Wire-diameter compensation choice.  Five values, in two flavours:
+   *
+   *   Intent-based (derived from chain direction):
+   *   - 'punch': keep the inside of the contour (cutting OUT a part).
+   *     Wire sits OUTSIDE the contour.
+   *   - 'die':   keep the outside of the contour (cutting a hole).
+   *     Wire sits INSIDE the contour.
+   *
+   *   Explicit side (emitted verbatim, no direction logic):
+   *   - 'left':  ID_PUNCH = c_left  (wire offset to the left of travel)
+   *   - 'right': ID_PUNCH = c_right (wire offset to the right of travel)
+   *
+   *   Neutral:
+   *   - 'none':  ID_PUNCH = c_open  (no compensation)
+   *
+   * For 'open_contour' and 'pocketing' the emitter resolves punch/die against
+   * traversal direction; left/right pass through unchanged.  For
+   * 'non_collar_contour' the emitter forces ID_PUNCH to c_punch regardless
+   * (the cycle type implies the side).
+   */
+  comp: 'punch' | 'die' | 'left' | 'right' | 'none';
   pierceDiameter: number;                  // ID_DIAMETER on entry start point (mm)
   /** Surface-quality preset name + structured parameter fields. */
   quality: { name: string; params: QualityParams };
+  /**
+   * Slug-retention tab length in mm.  Emitted as ID_SEPCUT in the SBL —
+   * the controller stops short of completing the contour by this many mm,
+   * leaving the slug attached by an uncut tab the operator finishes manually.
+   * 0 disables the tab (standard for through-cuts that drop the slug).
+   */
+  sepCut: number;
+  /**
+   * Number of cut passes (1-4).  Each pass becomes its own SBL Sub.  For
+   * pockets the first pass is the "rough" cycle (SORTOF c_pocketing1) and
+   * subsequent passes are "finish" cycles (SORTOF c_pocketing2).  For open
+   * and non-collar contours each pass uses the same cycle label.
+   *
+   * All passes initially share this toolpath's quality preset; the operator
+   * fine-tunes per-pass parameters on the controller after loading.
+   */
+  passes: number;
+  /**
+   * Lead-in configuration.  The mode chooses what shape the controller
+   * draws between the pierce point and the contour:
+   *   - 'perpendicular' (Rechthoekig): right-angle approach to the contour
+   *     (ID_ENTRYMODE = c_entper).  Default — the controller computes the
+   *     geometry, no lead-in moves needed in the ISO.
+   *   - 'tangent' (Tangentiaal): tangent arc into the contour (c_enttan).
+   *   - 'library' (Vrij): operator-defined entry; the geometry must be
+   *     baked into the ISO (c_entlib).
+   * leadLength is ID_COMMPOINTENTRY — overshoot / extension length in mm
+   * past the contour entry point.  Typical 0.0–3.0 mm.
+   */
+  entry: { mode: 'perpendicular' | 'tangent' | 'library'; leadLength: number };
+  /** Lead-out, same shape.  ID_EXITMODE / ID_COMMPOINTEXIT. */
+  exit:  { mode: 'perpendicular' | 'tangent' | 'library'; leadLength: number };
 };
+
+export type EntryMode = CutSetup['entry']['mode'];
 
 /**
  * Six fields that compose into the comma-separated string the Agie SBL
@@ -128,7 +181,7 @@ export const DEFAULT_PIECE: PieceSetup = {
   posY: 0,
   safeZ: 3.0,
   retractZ: 30.0,
-  profile: 'dxf2gcode',
+  profile: 'agie-classic',
 };
 
 export const DEFAULT_CUT: CutSetup = {
@@ -136,6 +189,17 @@ export const DEFAULT_CUT: CutSetup = {
   comp: 'none',
   pierceDiameter: 1.0,
   quality: { name: 'QN1', params: { ...DEFAULT_QUALITY_PARAMS } },
+  sepCut: 0,
+  passes: 1,
+  entry: { mode: 'perpendicular', leadLength: 3.0 },
+  exit:  { mode: 'perpendicular', leadLength: 0.0 },
+};
+
+/** SBL constant for each entry/exit mode (matches JESCRIPT.SBH definitions). */
+export const ENTRY_MODE_SBL: Record<EntryMode, string> = {
+  library:       'c_entlib',
+  perpendicular: 'c_entper',
+  tangent:       'c_enttan',
 };
 
 /** Common quality presets seen in sample SBLs from the OS/2 dump. */
@@ -155,4 +219,13 @@ export type SblJob = {
    * c_left/c_right.  undefined for open chains (no signed area).
    */
   ccw?: boolean;
+  /**
+   * 1-based pass index when this job is one pass of a multi-pass cut.
+   * Combined with passOf, drives the ID_SORTOF value for pockets
+   * (c_pocketing1 for pass 1 of >=2, c_pocketing2 for later passes).
+   * Defaults to 1.
+   */
+  passIndex?: number;
+  /** Total number of passes in the parent toolpath. Defaults to 1. */
+  passOf?: number;
 };

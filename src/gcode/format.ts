@@ -1,15 +1,14 @@
 import { getProfile, type Profile } from './profile';
 
-// Width used by the 'aligned' padding mode.  Matches the dxf2gcode .cfg:
-//   pre_decimals(3) + '.' + post_decimals(6) = 10.
-// Field widens past 10 chars when |v| >= 100 (negative) or >= 1000 (positive);
-// this is cosmetic only (controller parses on whitespace).
+// Width used by the 'aligned' padding mode.  Three integer digits + '.' +
+// six fractional digits = 10.  Field widens past 10 chars when |v| >= 100
+// (negative) or >= 1000 (positive); this is cosmetic only (controller
+// parses on whitespace).
 const ALIGNED_VALUE_WIDTH = 10;
 
 // When 'trimmed' fractional-digits mode is requested we format at this many
-// digits first and then strip trailing zeros.  6 is enough to keep us
-// indistinguishable from the dxf2gcode samples at the precision they emit,
-// and matches the precision used in the Esprit samples (e.g. -1.0989).
+// digits first and then strip trailing zeros.  6 matches the precision the
+// AGIE controller emits in its own samples (e.g. -1.0989).
 const TRIMMED_HIGH_PRECISION = 6;
 
 /** Format the absolute-magnitude numeric body according to the profile's
@@ -24,7 +23,7 @@ function renderBody(v: number, profile: Profile): { body: string; negative: bool
     s = n.toFixed(TRIMMED_HIGH_PRECISION);
     // Drop trailing zeros after the decimal point, but always keep at least
     // one decimal digit so integers render as "1.0" rather than "1".  This
-    // matches the Esprit samples (e.g. "J1.0", "I0.339").
+    // matches the controller's own emitted samples (e.g. "J1.0", "I0.339").
     if (s.includes('.')) {
       s = s.replace(/0+$/, '');
       if (s.endsWith('.')) s += '0';
@@ -44,10 +43,8 @@ function renderBody(v: number, profile: Profile): { body: string; negative: bool
 /**
  * Format a coordinate value (no axis letter) per the profile.
  *
- *  - 'aligned' padding: a 10-char right-justified field.  In the dxf2gcode
- *    samples the sign character is the leftmost CHARACTER, but for positives
- *    that "sign" is just a padding space — so the aligned layout treats
- *    positives as unsigned (the pad does the alignment work) regardless of
+ *  - 'aligned' padding: a 10-char right-justified field.  Positives are
+ *    unsigned (the leading-space pad does the alignment work) regardless of
  *    `positiveSign`.  Negatives are prefixed with '-' before padding.  When
  *    the body alone already exceeds the column width the field widens (e.g.
  *    `formatValue(1000)` → `'1000.000000'`, `formatValue(-100)` →
@@ -55,7 +52,7 @@ function renderBody(v: number, profile: Profile): { body: string; negative: bool
  *
  *  - 'compact' padding: no leading spaces.  Positives get the prefix the
  *    profile asks for (none / leading-space / literal '+'); negatives get
- *    '-'.  This is the Esprit layout: `25` → `'25.0'`, `-10` → `'-10.0'`.
+ *    '-'.  Example: `25` → `'25.0'`, `-10` → `'-10.0'`.
  */
 export function formatValue(v: number, profile: Profile = getProfile(null)): string {
   const { body, negative } = renderBody(v, profile);

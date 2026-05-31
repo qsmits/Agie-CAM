@@ -8,7 +8,7 @@ export type OrderedEntity = { entity: Entity; reversed: boolean };
 export type EmitOptions = {
   /** Angle on the circle where a lone CIRCLE toolpath starts.  Ignored otherwise. */
   circleStartAngle?: number;
-  /** Post-processor profile.  Defaults to the project default (dxf2gcode). */
+  /** Post-processor profile.  Defaults to the project default. */
   profile?: Profile;
 };
 
@@ -21,8 +21,8 @@ function gMove(
   const parts = [code, formatAxis('X', end.x, profile), formatAxis('Y', end.y, profile)];
   if (ij) parts.push(formatAxis('I', ij.x, profile), formatAxis('J', ij.y, profile));
   // Per-move strings end with a bare ';'.  emitFile rewrites the trailing
-  // terminator according to the profile (e.g. '; ' for dxf2gcode, ' ;' for
-  // Esprit) when it assembles the final document.
+  // terminator according to the profile's `terminator` field when it
+  // assembles the final document.
   return parts.join(' ') + ';';
 }
 
@@ -110,7 +110,7 @@ export type Program = {
  * Render the per-move strings into a fully numbered .iso document.
  *
  *  - profile: post-processor profile controlling header, sequence numbers,
- *    and line terminator.  Defaults to dxf2gcode.
+ *    and line terminator.  Defaults to the project's default profile.
  *  - workname: optional substitution for `{workname}` in the profile's
  *    headerComment (the geometry filename stem, e.g. 'PART').
  */

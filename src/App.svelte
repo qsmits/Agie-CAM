@@ -37,7 +37,52 @@
     snapSource?: Point;
     offsetSegs?: OffsetSegment[];
     pierce?: { point: Point; diameter: number; isOffContour: boolean };
+    leadIn?: {
+      from: Point; to: Point;
+      mode: 'perpendicular' | 'tangent' | 'library';
+      tangent?: Point;
+    };
   } | null;
+
+  /** Unit tangent direction at the start of a resolved chain — the direction
+   *  the wire is travelling AT the chain start, as it begins cutting the
+   *  first entity.  Used to draw a tangent-mode lead-in arc. */
+  function tangentAtStart(
+    step: { entity: Entity; reversed: boolean },
+    circleStartAngle?: number,
+  ): Point {
+    const e = step.entity;
+    if (e.type === 'LINE') {
+      const [a, b] = step.reversed ? [e.end, e.start] : [e.start, e.end];
+      return normalize({ x: b.x - a.x, y: b.y - a.y });
+    }
+    if (e.type === 'ARC') {
+      // Forward (CCW from startAngle): tangent at startAngle = (-sin, cos).
+      // Reversed (CW from endAngle): tangent at endAngle = (sin, -cos).
+      const ang = step.reversed ? e.endAngle : e.startAngle;
+      return step.reversed
+        ? { x: Math.sin(ang), y: -Math.cos(ang) }
+        : { x: -Math.sin(ang), y: Math.cos(ang) };
+    }
+    if (e.type === 'CIRCLE') {
+      const ang = circleStartAngle ?? 0;
+      return step.reversed
+        ? { x: Math.sin(ang), y: -Math.cos(ang) }
+        : { x: -Math.sin(ang), y: Math.cos(ang) };
+    }
+    if (e.type === 'LWPOLYLINE' || e.type === 'POLYLINE') {
+      const vs = step.reversed ? [...e.vertices].reverse() : e.vertices;
+      if (vs.length < 2) return { x: 1, y: 0 };
+      // Chord direction of the first segment.  For a bulged first segment
+      // this is a chord-not-tangent approximation, fine for the dashed hint.
+      return normalize({ x: vs[1].x - vs[0].x, y: vs[1].y - vs[0].y });
+    }
+    return { x: 1, y: 0 };
+  }
+  function normalize(p: Point): Point {
+    const len = Math.hypot(p.x, p.y);
+    return len < 1e-9 ? { x: 1, y: 0 } : { x: p.x / len, y: p.y / len };
+  }
 
   /** Shoelace signed area > 0 → CCW in math coords (DXF: Y up). */
   function pointsCCW(points: Point[]): boolean {
@@ -122,6 +167,28 @@
         isOffContour: !!t.piercePoint,
       };
 
+      // Lead-in hint: only when pierce is meaningfully separated from the
+      // chain start (off-contour pierce).  On-contour pierces have no
+      // lead-in to draw.  Tangent direction is computed for tangent-mode
+      // entries so the Viewer can render a proper tangent arc.
+      const dx = piercePoint.x - resolved.startPoint.x;
+      const dy = piercePoint.y - resolved.startPoint.y;
+      let leadIn: ViewerOverlay extends infer O ? O extends { leadIn?: infer L } ? L : never : never;
+      if (Math.hypot(dx, dy) > 1e-6 && resolved.walk.length > 0) {
+        const tangent = t.cut.entry.mode === 'tangent'
+          ? tangentAtStart(
+              resolved.walk[0],
+              resolved.kind === 'closed' ? resolved.circleStartAngle : undefined,
+            )
+          : undefined;
+        leadIn = {
+          from: piercePoint,
+          to: resolved.startPoint,
+          mode: t.cut.entry.mode,
+          tangent,
+        };
+      }
+
       out.push({
         toolpathId: t.id,
         color: t.color,
@@ -129,6 +196,7 @@
         snapSource: isActive ? snapSource?.point : undefined,
         offsetSegs,
         pierce,
+        leadIn,
       });
     }
 

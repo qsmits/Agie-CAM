@@ -9,7 +9,7 @@ describe('emitMoves - LINE', () => {
       start: { x: 0, y: 0 }, end: { x: 25, y: -10 },
     };
     const moves = emitMoves([{ entity: line, reversed: false }]);
-    expect(moves).toEqual(['G01 X 25.000000 Y-10.000000;']);
+    expect(moves).toEqual(['G01 X25.0 Y-10.0;']);
   });
   it('reverses a LINE', () => {
     const line: Entity = {
@@ -17,7 +17,7 @@ describe('emitMoves - LINE', () => {
       start: { x: 25, y: -10 }, end: { x: 0, y: 0 },
     };
     const moves = emitMoves([{ entity: line, reversed: true }]);
-    expect(moves).toEqual(['G01 X 25.000000 Y-10.000000;']);
+    expect(moves).toEqual(['G01 X25.0 Y-10.0;']);
   });
 });
 
@@ -32,7 +32,7 @@ describe('emitMoves - ARC', () => {
     };
     const moves = emitMoves([{ entity: arc, reversed: false }]);
     // I,J are center offset from arc start: (10-15, 0-0) = (-5, 0)
-    expect(moves).toEqual(['G03 X 10.000000 Y  5.000000 I -5.000000 J  0.000000;']);
+    expect(moves).toEqual(['G03 X10.0 Y5.0 I-5.0 J0.0;']);
   });
   it('emits G02 for reversed CCW ARC (traversal becomes CW)', () => {
     const arc: Entity = {
@@ -42,7 +42,7 @@ describe('emitMoves - ARC', () => {
     };
     const moves = emitMoves([{ entity: arc, reversed: true }]);
     // start of traversal = (10,5), end = (15,0). I,J = (10-10, 0-5) = (0,-5)
-    expect(moves).toEqual(['G02 X 15.000000 Y  0.000000 I  0.000000 J -5.000000;']);
+    expect(moves).toEqual(['G02 X15.0 Y0.0 I0.0 J-5.0;']);
   });
 });
 
@@ -59,8 +59,8 @@ describe('emitMoves - CIRCLE (lone)', () => {
     // Start at (5,0), half-arc to (-5,0), then back to (5,0).
     // Both G03 (CCW); I,J = center offset from each half's start.
     expect(moves).toEqual([
-      'G03 X -5.000000 Y  0.000000 I -5.000000 J  0.000000;',
-      'G03 X  5.000000 Y  0.000000 I  5.000000 J  0.000000;',
+      'G03 X-5.0 Y0.0 I-5.0 J0.0;',
+      'G03 X5.0 Y0.0 I5.0 J0.0;',
     ]);
   });
   it('emits two half-arcs CW when reversed', () => {
@@ -73,8 +73,8 @@ describe('emitMoves - CIRCLE (lone)', () => {
       { circleStartAngle: 0 },
     );
     expect(moves).toEqual([
-      'G02 X -5.000000 Y  0.000000 I -5.000000 J  0.000000;',
-      'G02 X  5.000000 Y  0.000000 I  5.000000 J  0.000000;',
+      'G02 X-5.0 Y0.0 I-5.0 J0.0;',
+      'G02 X5.0 Y0.0 I5.0 J0.0;',
     ]);
   });
 });
@@ -89,7 +89,7 @@ describe('emitMoves - POLYLINE', () => {
       closed: false,
     };
     const moves = emitMoves([{ entity: poly, reversed: false }]);
-    expect(moves).toEqual(['G01 X 22.767021 Y -2.681294;']);
+    expect(moves).toEqual(['G01 X22.767021 Y-2.681294;']);
   });
   it('expands a bulge segment into an arc', () => {
     // 180-deg CCW arc from (0,0) to (1,0) with bulge=1
@@ -102,27 +102,27 @@ describe('emitMoves - POLYLINE', () => {
       closed: false,
     };
     const moves = emitMoves([{ entity: poly, reversed: false }]);
-    expect(moves).toEqual(['G03 X  1.000000 Y  0.000000 I  0.500000 J  0.000000;']);
+    expect(moves).toEqual(['G03 X1.0 Y0.0 I0.5 J0.0;']);
   });
 });
 
-describe('emitFile', () => {
-  it('produces a complete file with line numbers from N5 step 2', () => {
+describe('emitFile (agie-classic default)', () => {
+  it('emits comment header, N0001-step-1 sequence numbers, " ;" terminator', () => {
     const prog: Program = {
       start: { x: 0, y: -20 },
       moves: [
-        'G01 X  0.000000 Y-18.000000;',
-        'G01 X 22.767021 Y -2.681294;',
+        'G01 X0.0 Y-18.0;',
+        'G01 X22.767021 Y-2.681294;',
       ],
     };
-    const text = emitFile(prog);
+    const text = emitFile(prog, undefined, 'TEST');
     expect(text).toBe(
-      '\n' +
-      'N5 G90; \n' +
-      'N7 G00 X  0.000000 Y-20.000000; \n' +
-      'N9 G01 X  0.000000 Y-18.000000; \n' +
-      'N11 G01 X 22.767021 Y -2.681294; \n' +
-      'N13 M02; \n'
+      '( TEST.ISO )\n' +
+      'N0001 G90 ;\n' +
+      'N0002 G00 X0.0 Y-20.0 ;\n' +
+      'N0003 G01 X0.0 Y-18.0 ;\n' +
+      'N0004 G01 X22.767021 Y-2.681294 ;\n' +
+      'N0005 M02 ;\n'
     );
   });
 });

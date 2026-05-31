@@ -25,6 +25,15 @@
     snapSource?: Point;         // rendered as a yellow ring when set
     offsetSegs?: OffsetSeg[];   // dashed wire-cut preview path
     pierce?: { point: Point; diameter: number; isOffContour: boolean };
+    /** Lead-in approximation from pierce to chain start.  When `mode` is
+     *  'tangent' AND `tangent` (unit direction at chain start) is supplied,
+     *  we render an arc that arrives at `to` along `tangent`.  Otherwise a
+     *  straight dashed line. */
+    leadIn?: {
+      from: Point; to: Point;
+      mode: 'perpendicular' | 'tangent' | 'library';
+      tangent?: Point;
+    };
   } | null;
 
   type ClickModifiers = { shift: boolean; alt: boolean };
@@ -170,6 +179,98 @@
   const tx = (x: number) => panX + scale * x;
   const ty = (y: number) => panY - scale * y;
 
+  /**
+   * SVG path string for an arc from `from` to `to` that arrives at `to` along
+   * the unit-tangent direction `tan`.  Returns null when the geometry is
+   * degenerate (pierce lying on the tangent line through the chain start).
+   *
+   *   Math: the center C of any circle tangent to direction `tan` at `to`
+   *   lies on the line through `to` perpendicular to `tan`.  Let
+   *   n = (-tan_y, tan_x) (90° CCW rotation).  C = to + r*n for some signed
+   *   r.  Requiring |C - from| = |r| gives r = |v|² / (2·v·n) where
+   *   v = from - to.  The sweep flag follows from the sign of r (in our
+   *   Y-flipped SVG, CCW-in-world maps to sweep-flag 0).
+   */
+  function tangentArcPath(from: Point, to: Point, tan: Point): string | null {
+    const vx = from.x - to.x;
+    const vy = from.y - to.y;
+    const nx = -tan.y;
+    const ny = tan.x;
+    const vdotn = vx * nx + vy * ny;
+    if (Math.abs(vdotn) < 1e-9) return null;
+    const r = (vx * vx + vy * vy) / (2 * vdotn);
+    const radius = Math.abs(r);
+    const sweepFlag = r > 0 ? 0 : 1;
+    // Lead-in arcs are practically always <180°, so large-arc-flag stays 0.
+    return `M ${tx(from.x)} ${ty(from.y)} A ${scale * radius} ${scale * radius} 0 0 ${sweepFlag} ${tx(to.x)} ${ty(to.y)}`;
+  }
+
+  // Adaptive background grid.  Major spacing is chosen so that adjacent major
+  // lines stay ≥40px apart on screen, starting from 10mm and stepping by 10.
+  // A finer 1/10 minor grid is drawn when it would be ≥5px apart.
+  let gridInfo = $derived.by(() => {
+    if (!viewW || !viewH || scale <= 0) return null;
+    const worldLeft = -panX / scale;
+    const worldRight = (viewW - panX) / scale;
+    const worldBottom = (panY - viewH) / scale;
+    const worldTop = panY / scale;
+
+    let major = 10;
+    while (scale * major < 40) major *= 10;
+    while (scale * major > 400 && major > 0.001) major /= 10;
+    const minorCand = major / 10;
+    const minor = scale * minorCand >= 5 ? minorCand : null;
+
+    const collect = (lo: number, hi: number, step: number, skipMajor = false): number[] => {
+      const out: number[] = [];
+      const start = Math.ceil(lo / step) * step;
+      const end = Math.floor(hi / step) * step;
+      // Use integer iteration to avoid float drift over many steps.
+      const n0 = Math.round(start / step);
+      const n1 = Math.round(end / step);
+      for (let n = n0; n <= n1; n++) {
+        const v = n * step;
+        if (skipMajor) {
+          const ratio = v / major;
+          if (Math.abs(ratio - Math.round(ratio)) < 1e-6) continue;
+        }
+        out.push(v);
+      }
+      return out;
+    };
+
+    return {
+      major,
+      minor,
+      vMajor: collect(worldLeft, worldRight, major),
+      hMajor: collect(worldBottom, worldTop, major),
+      vMinor: minor !== null ? collect(worldLeft, worldRight, minor, true) : [],
+      hMinor: minor !== null ? collect(worldBottom, worldTop, minor, true) : [],
+      worldLeft, worldRight, worldBottom, worldTop,
+    };
+  });
+
+  function fmtGridLabel(v: number, step: number): string {
+    if (step >= 1) return v.toFixed(0);
+    if (step >= 0.1) return v.toFixed(1);
+    if (step >= 0.01) return v.toFixed(2);
+    return v.toFixed(3);
+  }
+  // X labels along y=0 when visible, else clamped to viewport bottom edge.
+  let labelYForX = $derived.by(() => {
+    if (!gridInfo) return 0;
+    const onAxis = 0 >= gridInfo.worldBottom && 0 <= gridInfo.worldTop;
+    const y = onAxis ? ty(0) + 12 : viewH - 4;
+    return Math.max(10, Math.min(viewH - 2, y));
+  });
+  // Y labels along x=0 when visible, else clamped to viewport left edge.
+  let labelXForY = $derived.by(() => {
+    if (!gridInfo) return 0;
+    const onAxis = 0 >= gridInfo.worldLeft && 0 <= gridInfo.worldRight;
+    const x = onAxis ? tx(0) - 4 : 4;
+    return Math.max(2, Math.min(viewW - 2, x));
+  });
+
   function arcPath(e: Extract<Entity, { type: 'ARC' }>): string {
     const start = pointOnCircle(e.center, e.radius, e.startAngle);
     const end = pointOnCircle(e.center, e.radius, e.endAngle);
@@ -236,6 +337,41 @@
   oncontextmenu={(e) => e.preventDefault()}
   style:cursor={space || dragging ? 'grab' : 'default'}
 >
+  <!-- Adaptive background grid.  Major lines snap to a power-of-10 multiple
+       of 10mm; minor lines (1/10 of major) appear when zoomed in enough.
+       Numbered labels along the X and Y axes when those axes are visible,
+       otherwise clamped to the viewport edge so the user always has a scale
+       reference.  Rendered first so entities sit on top. -->
+  {#if gridInfo}
+    {#each gridInfo.vMinor as x (`vm${x}`)}
+      <line x1={tx(x)} y1={0} x2={tx(x)} y2={viewH} stroke="#eee" stroke-width="1" pointer-events="none" />
+    {/each}
+    {#each gridInfo.hMinor as y (`hm${y}`)}
+      <line x1={0} y1={ty(y)} x2={viewW} y2={ty(y)} stroke="#eee" stroke-width="1" pointer-events="none" />
+    {/each}
+    {#each gridInfo.vMajor as x (`vM${x}`)}
+      <line x1={tx(x)} y1={0} x2={tx(x)} y2={viewH} stroke="#dcdcdc" stroke-width="1" pointer-events="none" />
+    {/each}
+    {#each gridInfo.hMajor as y (`hM${y}`)}
+      <line x1={0} y1={ty(y)} x2={viewW} y2={ty(y)} stroke="#dcdcdc" stroke-width="1" pointer-events="none" />
+    {/each}
+    <!-- Axis number labels (skip 0; the origin marker handles that). -->
+    {#each gridInfo.vMajor as x (`vL${x}`)}
+      {#if Math.abs(x) > gridInfo.major / 2}
+        <text x={tx(x)} y={labelYForX} font-size="9" fill="#888"
+              text-anchor="middle" pointer-events="none"
+              font-family="ui-monospace, SFMono-Regular, monospace">{fmtGridLabel(x, gridInfo.major)}</text>
+      {/if}
+    {/each}
+    {#each gridInfo.hMajor as y (`hL${y}`)}
+      {#if Math.abs(y) > gridInfo.major / 2}
+        <text x={labelXForY} y={ty(y) - 2} font-size="9" fill="#888"
+              text-anchor="end" pointer-events="none"
+              font-family="ui-monospace, SFMono-Regular, monospace">{fmtGridLabel(y, gridInfo.major)}</text>
+      {/if}
+    {/each}
+  {/if}
+
   <!-- Origin marker: crosshair + axis ticks + "0,0" label at world (0,0). -->
   <line x1={originSx - 14} y1={originSy} x2={originSx + 14} y2={originSy} stroke="#888" stroke-width="0.8" opacity="0.6" pointer-events="none" />
   <line x1={originSx} y1={originSy - 14} x2={originSx} y2={originSy + 14} stroke="#888" stroke-width="0.8" opacity="0.6" pointer-events="none" />
@@ -351,6 +487,37 @@
           />
         {/if}
       {/each}
+    {/if}
+    {#if overlay.leadIn}
+      <!-- Lead-in hint between pierce and chain start.  Pattern varies by
+           entry mode so the user can tell at a glance whether the controller
+           will compute the path (perpendicular / tangent) or use operator-
+           defined geometry baked into the ISO (library).  Tangent mode draws
+           an actual arc that arrives at the chain start in the contour's
+           tangent direction. -->
+      {@const lead = overlay.leadIn}
+      {@const dash = lead.mode === 'library' ? '2 4'
+                   : lead.mode === 'tangent' ? '8 4'
+                   : '4 3'}
+      {@const arcPath = lead.mode === 'tangent' && lead.tangent
+                      ? tangentArcPath(lead.from, lead.to, lead.tangent)
+                      : null}
+      {#if arcPath}
+        <path
+          d={arcPath}
+          stroke={overlay.color} stroke-width="1.5" fill="none"
+          stroke-dasharray={dash} opacity="0.7"
+          pointer-events="none"
+        />
+      {:else}
+        <line
+          x1={tx(lead.from.x)} y1={ty(lead.from.y)}
+          x2={tx(lead.to.x)}   y2={ty(lead.to.y)}
+          stroke={overlay.color} stroke-width="1.5"
+          stroke-dasharray={dash} opacity="0.7"
+          pointer-events="none"
+        />
+      {/if}
     {/if}
     {#if overlay.start}
       {@const start = overlay.start}

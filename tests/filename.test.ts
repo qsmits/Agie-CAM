@@ -52,4 +52,14 @@ describe('allocateFilenames', () => {
     const r = allocateFilenames('PART.DXF', [{ id: '1' }]);
     expect(r[0].filename).toBe('PART_01.iso');
   });
+  it('sanitizes path-unsafe names', () => {
+    const r = allocateFilenames('bad/name.dxf', [
+      { id: '1', name: '../outer cut' },
+      { id: '2', name: 'pocket:rough' },
+    ]);
+    expect(r.map((x) => x.filename)).toEqual([
+      '_outer_cut.iso',
+      'pocket_rough.iso',
+    ]);
+  });
 });

@@ -139,20 +139,43 @@
           <section class="group">
             <h4>Cut</h4>
             <div class="row">
-              <label class="field">
+              <label class="field" title="Open contour = leaves wire in air at both ends. Pocket = closed loop, slug inside is the discard. Non-collar = closed loop, the contour encloses the kept part (wire automatically offset to the punch side).">
                 <span class="lbl">cut</span>
                 <select bind:value={t.cut.cutType}>
                   <option value="open_contour">open contour</option>
                   <option value="pocketing">pocket</option>
+                  <option value="non_collar_contour">non-collar contour</option>
                 </select>
               </label>
-              <label class="field" title="Punch = keep inside (wire outside contour). Die = keep outside (wire inside). c_left/c_right are derived from contour direction.">
-                <span class="lbl">punch/die</span>
-                <select bind:value={t.cut.comp}>
-                  <option value="none">none</option>
-                  <option value="punch">punch</option>
-                  <option value="die">die</option>
-                </select>
+              {#if t.cut.cutType !== 'non_collar_contour'}
+                <label class="field" title="Wire-diameter compensation. punch/die are operator-intent and derive c_left/c_right from chain direction. left/right pass through verbatim — useful when your controller UI uses left/right vocabulary.">
+                  <span class="lbl">compensation</span>
+                  <select bind:value={t.cut.comp}>
+                    <option value="none">none</option>
+                    <option value="punch">punch (intent)</option>
+                    <option value="die">die (intent)</option>
+                    <option value="left">left (explicit)</option>
+                    <option value="right">right (explicit)</option>
+                  </select>
+                </label>
+              {:else}
+                <label class="field" title="Non-collar contours always emit ID_PUNCH=c_punch (wire on the outside of the enclosed part). Selection is not user-configurable for this cycle type.">
+                  <span class="lbl">punch/die</span>
+                  <span class="fixed-value">c_punch (auto)</span>
+                </label>
+              {/if}
+            </div>
+            <div class="row">
+              <label class="field narrow" title="Slug-retention tab length in mm (ID_SEPCUT). The controller stops short of completing the contour by this many mm, leaving an uncut tab so the slug doesn't drop into the tank mid-cut. 0 = no tab.">
+                <span class="lbl">tab (sepCut)</span>
+                <span class="with-unit">
+                  <input type="number" step="0.1" min="0" bind:value={t.cut.sepCut} />
+                  <span class="unit">mm</span>
+                </span>
+              </label>
+              <label class="field narrow" title="Number of cut passes (1-4). For pockets the first pass is the rough cycle (SORTOF c_pocketing1), later passes are finish/skim cycles (c_pocketing2). All passes share this toolpath's quality; tune per-pass parameters on the controller.">
+                <span class="lbl">passes</span>
+                <input type="number" step="1" min="1" max="4" bind:value={t.cut.passes} />
               </label>
             </div>
           </section>
@@ -212,6 +235,45 @@
             {#if !t.piercePoint}
               <p class="hint-line">blank = use chain start</p>
             {/if}
+          </section>
+
+          <!-- LEAD-IN / LEAD-OUT -->
+          <section class="group">
+            <h4>Lead-in / lead-out</h4>
+            <div class="row">
+              <label class="field" title="Shape the controller draws between pierce and contour. Perpendicular = right-angle approach (Rechthoekig). Tangent = arc into contour (Tangentiaal). Library = the ISO contains the lead-in geometry already (Vrij).">
+                <span class="lbl">entry mode</span>
+                <select bind:value={t.cut.entry.mode}>
+                  <option value="perpendicular">perpendicular</option>
+                  <option value="tangent">tangent</option>
+                  <option value="library">library (operator-defined)</option>
+                </select>
+              </label>
+              <label class="field narrow" title="ID_COMMPOINTENTRY — overshoot / extension length in mm past the contour entry. Typical 0.0–3.0 mm.">
+                <span class="lbl">entry length</span>
+                <span class="with-unit">
+                  <input type="number" step="0.1" min="0" bind:value={t.cut.entry.leadLength} />
+                  <span class="unit">mm</span>
+                </span>
+              </label>
+            </div>
+            <div class="row">
+              <label class="field" title="Lead-out shape on exit from the contour. Usually matches entry mode.">
+                <span class="lbl">exit mode</span>
+                <select bind:value={t.cut.exit.mode}>
+                  <option value="perpendicular">perpendicular</option>
+                  <option value="tangent">tangent</option>
+                  <option value="library">library (operator-defined)</option>
+                </select>
+              </label>
+              <label class="field narrow" title="ID_COMMPOINTEXIT — overshoot length in mm past the contour exit. 0 disables overshoot.">
+                <span class="lbl">exit length</span>
+                <span class="with-unit">
+                  <input type="number" step="0.1" min="0" bind:value={t.cut.exit.leadLength} />
+                  <span class="unit">mm</span>
+                </span>
+              </label>
+            </div>
           </section>
 
           <!-- SURFACE QUALITY -->
@@ -419,6 +481,12 @@
   .with-unit { display: flex; align-items: center; gap: 0.25rem; }
   .with-unit input { flex: 1; }
   .unit { font-size: 0.75rem; color: #888; }
+
+  .fixed-value {
+    font-size: 0.85rem; padding: 0.2rem 0.35rem;
+    background: #f4f4f4; border: 1px solid #ddd; border-radius: 3px;
+    color: #555; font-style: italic;
+  }
 
   .hint-line { font-size: 0.7rem; color: #999; margin: 0.15rem 0 0; font-style: italic; }
   .link-reset {

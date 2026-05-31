@@ -1,16 +1,13 @@
 /**
  * Post-processor profile: a bundle of formatting decisions that customise
- * the .iso emitter for different downstream consumers / look-and-feel.
+ * the .iso emitter.
  *
- * The default `dxf2gcode` profile reproduces — byte-identical — the output
- * the user's friend has been generating with dxf2gcode + the bundled .cfg
- * (see reference/dxf2gcode-agie.cfg and reference/testprogramma.iso).
- *
- * The `esprit` profile mimics the Esprit-generated samples from the OS/2
- * dump (reference/sample-machine-ISOAK600.iso et al.): tighter line layout,
- * trimmed decimals, four-digit zero-padded sequence numbers, an optional
- * `( WORK.ISO )` comment header, and a ` ;` (space-before-semicolon) line
- * terminator.
+ * The single built-in profile, `agie-classic`, matches the dominant ISO
+ * format the controller already accepts: compact coordinates with trimmed
+ * trailing zeros, N0001 step-1 sequence numbers (zero-padded to 4 digits),
+ * an optional `( WORKNAME.ISO )` comment header, and a ` ;` (space-before-
+ * semicolon) line terminator.  This is the format used by ~92% of the
+ * production ISO files captured from the previous owner's workflow.
  *
  * Adding a new profile is a single-file change: extend the PROFILES table.
  */
@@ -20,8 +17,8 @@ export type Profile = {
   description: string;   // tooltip / help dialog blurb
 
   // Sequence-number formatting --------------------------------------------
-  seqStart: number;       // first N-number (e.g. 5 for dxf2gcode, 1 for Esprit)
-  seqStep: number;        // increment between lines (2 vs 1)
+  seqStart: number;       // first N-number
+  seqStep: number;        // increment between lines
   seqPad: number;         // zero-padding width (0 = none, 4 = N0001)
 
   // Header ----------------------------------------------------------------
@@ -40,32 +37,15 @@ export type Profile = {
 };
 
 export const PROFILES: Record<string, Profile> = {
-  dxf2gcode: {
-    id: 'dxf2gcode',
-    name: 'dxf2gcode (Agie classic)',
+  'agie-classic': {
+    id: 'agie-classic',
+    name: 'Agie Classic',
     description:
-      'Matches the dxf2gcode + Agie .cfg output (reference/testprogramma.iso). ' +
-      'N-numbers start at N5 and step by 2, axis fields are right-justified to ' +
-      '10 characters with 6 fractional digits, positives get a leading space, ' +
-      'and every line is terminated with "; ".',
-    seqStart: 5,
-    seqStep: 2,
-    seqPad: 0,
-    leadingBlankLine: true,
-    coordPadding: 'aligned',
-    coordFractionalDigits: 6,
-    positiveSign: 'space',
-    terminator: '; \n',
-  },
-  esprit: {
-    id: 'esprit',
-    name: 'Esprit',
-    description:
-      'Mimics the Esprit-generated samples from the machine dump ' +
-      '(reference/sample-machine-ISOAK600.iso). Optional "( WORK.ISO )" ' +
-      'comment header, N-numbers start at N0001 and step by 1 (zero-padded ' +
-      'to 4 digits), coordinates are compact with trailing zeros trimmed, ' +
-      'positives carry no sign, and lines end with " ;".',
+      'Matches the dominant ISO format the AGIE controller is used to ' +
+      'accepting from this machine\'s installed CAM toolchain.  Optional ' +
+      '"( WORKNAME.ISO )" comment header, N-numbers start at N0001 and ' +
+      'step by 1 (zero-padded to 4 digits), coordinates are compact with ' +
+      'trailing zeros trimmed, positives carry no sign, lines end with " ;".',
     seqStart: 1,
     seqStep: 1,
     seqPad: 4,
@@ -78,7 +58,7 @@ export const PROFILES: Record<string, Profile> = {
   },
 };
 
-export const DEFAULT_PROFILE_ID = 'dxf2gcode';
+export const DEFAULT_PROFILE_ID = 'agie-classic';
 
 /** Look up a profile by id, falling back to the default if unknown. */
 export function getProfile(id: string | undefined | null): Profile {

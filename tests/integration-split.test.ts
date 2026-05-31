@@ -18,14 +18,14 @@ describe('integration: lone closed polyline exports as a closed loop', () => {
     const moves = emitMoves(r.walk);
     // Expect 4 segments: 3 along vertices + 1 closing.
     expect(moves).toEqual([
-      'G01 X 10.000000 Y  0.000000;',
-      'G01 X 10.000000 Y 10.000000;',
-      'G01 X  0.000000 Y 10.000000;',
-      'G01 X  0.000000 Y  0.000000;',
+      'G01 X10.0 Y0.0;',
+      'G01 X10.0 Y10.0;',
+      'G01 X0.0 Y10.0;',
+      'G01 X0.0 Y0.0;',
     ]);
     const text = emitFile({ start: r.startPoint, moves });
-    expect(text).toMatch(/^\nN5 G90; \nN7 G00 X  0\.000000 Y  0\.000000; \n/);
-    expect(text).toMatch(/M02; \n$/);
+    expect(text).toMatch(/N0001 G90 ;\nN0002 G00 X0\.0 Y0\.0 ;\n/);
+    expect(text).toMatch(/M02 ;\n$/);
   });
 
   it('slot-shape polyline with bulge exports with G03 arcs', () => {

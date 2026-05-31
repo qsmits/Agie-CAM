@@ -21,21 +21,34 @@
       <section>
         <h3>How exports work</h3>
         <p>
-          Each export produces a small package per job:
+          Each export produces a complete five-file bundle that the controller's
+          "load workpiece" dialog can open directly — no manual re-entry of
+          settings on the machine:
         </p>
         <ul>
-          <li><code>&lt;name&gt;.SBL</code> — JEScript that the Agie controller runs.
-              It sets up the piece (material, height, wire) and creates one
-              <code>WORK</code> block per toolpath, each referencing its geometry file.</li>
-          <li><code>&lt;name&gt;_NN.iso</code> or <code>&lt;toolpath name&gt;.iso</code> — pure G-code
-              geometry. The <code>.SBL</code> refers to these as
-              <code>AGIE.USING_&lt;name&gt;.ISO</code>.</li>
-          <li><code>&lt;name&gt;-pierce-holes.txt</code> — drilling sheet of every pierce
-              location for the operator to drill before the EDM job.</li>
+          <li><code>&lt;name&gt;.MPF</code> — entry point. This is the file you
+              select in the controller's load-workpiece dialog. Single line
+              pointing at the <code>.SBR</code>.</li>
+          <li><code>&lt;name&gt;.NCL</code> — manifest listing every file in the
+              bundle (header <code>###NCL1.0</code> then one filename per line).</li>
+          <li><code>&lt;name&gt;.SBR</code> — IMPORT directives mapping the
+              <code>AGIE.USING_&lt;workname&gt;.ISO</code> logical names that the
+              <code>.SBL</code> references to the physical <code>.ISO</code>
+              filenames on disk.</li>
+          <li><code>&lt;name&gt;.SBL</code> — JEScript that the controller runs. It
+              sets up the piece (material, height, wire), creates one
+              <code>WORK</code> block per toolpath × pass, and calls
+              <code>JE_ClosePiece</code> at the end.</li>
+          <li>One <code>&lt;workname&gt;.iso</code> per toolpath (or per pass for
+              multi-pass) — the pure G-code geometry.</li>
         </ul>
         <p>
-          Files come out as a single <code>.zip</code> when there are multiple, or as a direct
-          download when there's just one.
+          A <code>&lt;name&gt;-pierce-holes.txt</code> drilling sheet for the
+          operator is included alongside (one entry per physical pierce hole,
+          even when multi-pass causes multiple <code>WORK</code> blocks to share
+          the same hole). Everything ships as a single <code>.zip</code>; copy
+          the contents into one folder on the controller's USB/network drive
+          and load the <code>.MPF</code>.
         </p>
       </section>
 
@@ -43,25 +56,13 @@
         <h3>Piece setup (top of the sidebar)</h3>
         <dl>
           <dt>post-processor</dt>
-          <dd>Selects the formatting flavour for the emitted <code>.iso</code>
-              files. Two built-ins:
-              <ul>
-                <li><strong>dxf2gcode (Agie classic)</strong> — matches the
-                    dxf2gcode output our reference SBL workflow uses
-                    (<code>reference/testprogramma.iso</code>): N-numbers
-                    start at <code>N5</code> stepping by 2, coordinates
-                    right-justified to 10 columns with 6 decimals, lines end
-                    with <code>"; "</code>. This is the default.</li>
-                <li><strong>Esprit</strong> — matches the Esprit-generated
-                    samples from the OS/2 machine dump
-                    (<code>reference/sample-machine-ISOAK600.iso</code>):
-                    optional <code>( WORK.ISO )</code> comment header,
-                    N-numbers start at <code>N0001</code> stepping by 1
-                    (zero-padded to 4 digits), compact coordinates with
-                    trailing zeros trimmed, lines end with <code>" ;"</code>.</li>
-              </ul>
-              The companion <code>.SBL</code> script is identical in both
-              cases; only the geometry <code>.iso</code> files differ.</dd>
+          <dd>Controls the formatting flavour for the emitted
+              <code>.iso</code> files. The only current profile is
+              <strong>Agie Classic</strong>: optional
+              <code>( WORKNAME.ISO )</code> comment header, N-numbers
+              start at <code>N0001</code> stepping by 1 (zero-padded to 4
+              digits), compact coordinates with trailing zeros trimmed,
+              lines end with <code>" ;"</code>.</dd>
 
           <dt>name</dt>
           <dd>Used as the <code>.SBL</code> filename and as the <code>ID_NOMEOBJ</code>
