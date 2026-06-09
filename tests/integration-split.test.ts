@@ -24,8 +24,8 @@ describe('integration: lone closed polyline exports as a closed loop', () => {
       'G01 X0.0 Y0.0;',
     ]);
     const text = emitFile({ start: r.startPoint, moves });
-    expect(text).toMatch(/N0001 G90 ;\nN0002 G00 X0\.0 Y0\.0 ;\n/);
-    expect(text).toMatch(/M02 ;\n$/);
+    expect(text).toMatch(/N0001 G00 X0\.0 Y0\.0 ;\r\n/);
+    expect(text).toMatch(/M02 ;\r\n$/);
   });
 
   it('slot-shape polyline with bulge exports with G03 arcs', () => {

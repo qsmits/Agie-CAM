@@ -3,6 +3,8 @@ import { formatAxis } from './format';
 import { pointOnCircle, bulgeToArc } from '../chain/geometry';
 import { getProfile, type Profile } from './profile';
 
+const GEOM_EPS = 1e-6; // mm — segments/radii below this are degenerate: skipped (chords) or rejected (radii)
+
 export type OrderedEntity = { entity: Entity; reversed: boolean };
 
 export type EmitOptions = {
@@ -36,6 +38,11 @@ function emitArc(
   const code = ccw ? 'G03' : 'G02';
   // I,J are center offset from arc START.
   const ij: Point = { x: center.x - start.x, y: center.y - start.y };
+  // Guard against degenerate (sub-GEOM_EPS) radii.
+  const radius = Math.hypot(ij.x, ij.y);
+  if (radius < GEOM_EPS) {
+    throw new Error(`Degenerate arc radius: ${radius} (< ${GEOM_EPS} mm)`);
+  }
   return [gMove(code, end, profile, ij)];
 }
 
@@ -76,6 +83,10 @@ function emitPolyline(
   for (let i = 0; i < vs.length - 1; i++) {
     const a = vs[i];
     const b = vs[i + 1];
+    // Skip zero-length segments (chord length < GEOM_EPS mm).
+    const chordLength = Math.hypot(b.x - a.x, b.y - a.y);
+    if (chordLength < GEOM_EPS) continue;
+
     // Bulge of a vertex applies to the segment leaving that vertex.
     // When reversed, the bulge sign flips and the relevant vertex is at the
     // ORIGINAL position of the new segment's end (i.e. vs[i+1] in reversed order
@@ -91,11 +102,15 @@ function emitPolyline(
   if (e.closed && vs.length > 0) {
     const a = vs[vs.length - 1];
     const b = vs[0];
-    const rawBulge = reversed ? -(vs[0].bulge ?? 0) : (a.bulge ?? 0);
-    if (rawBulge === 0) out.push(...emitLine(a, b, profile));
-    else {
-      const arc = bulgeToArc(a, b, rawBulge);
-      out.push(...emitArc(arc.center, a, b, arc.ccw, profile));
+    // Skip zero-length closing segments.
+    const chordLength = Math.hypot(b.x - a.x, b.y - a.y);
+    if (chordLength >= GEOM_EPS) {
+      const rawBulge = reversed ? -(vs[0].bulge ?? 0) : (a.bulge ?? 0);
+      if (rawBulge === 0) out.push(...emitLine(a, b, profile));
+      else {
+        const arc = bulgeToArc(a, b, rawBulge);
+        out.push(...emitArc(arc.center, a, b, arc.ccw, profile));
+      }
     }
   }
   return out;
@@ -124,7 +139,6 @@ export function emitFile(
   const stripTerm = (s: string): string => s.endsWith(';') ? s.slice(0, -1) : s;
 
   const bodies: string[] = [];
-  bodies.push('G90');
   bodies.push(`G00 ${formatAxis('X', prog.start.x, profile)} ${formatAxis('Y', prog.start.y, profile)}`);
   for (const m of prog.moves) bodies.push(stripTerm(m));
   bodies.push('M02');
@@ -136,12 +150,23 @@ export function emitFile(
     return `N${nStr} ${body}${profile.terminator}`;
   });
 
-  // Header: optional blank line + optional comment.
+  // Header: optional blank line + optional comment.  Header lines use the
+  // same line ending as the body terminator (CRLF for the Agie controller).
+  const headerLineEnd = profile.terminator.endsWith('\r\n') ? '\r\n' : '\n';
   const headerParts: string[] = [];
-  if (profile.leadingBlankLine) headerParts.push('\n');
+  if (profile.leadingBlankLine) headerParts.push(headerLineEnd);
   if (profile.headerComment) {
-    const comment = profile.headerComment.replace(/\{workname\}/g, workname ?? '');
-    headerParts.push(comment + '\n');
+    // Strip/replace parens in workname to prevent premature comment termination.
+    const safeName = (workname ?? '').replace(/[()]/g, '');
+    // Adopt corpus header spacing: (  NAME.ISO  ) with two spaces each side.
+    const comment = profile.headerComment.replace(/\{workname\}/g, safeName);
+    // Ensure consistent spacing for headers with parens format, only if parenthesized.
+    const formattedComment = comment.startsWith('(')
+      ? comment
+        .replace(/^\(\s*/, '(  ')
+        .replace(/\s*\)$/, '  )')
+      : comment;
+    headerParts.push(formattedComment + headerLineEnd);
   }
 
   return headerParts.join('') + numbered.join('');

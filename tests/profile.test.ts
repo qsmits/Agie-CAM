@@ -36,7 +36,7 @@ describe('formatValue - agie-classic profile', () => {
     expect(formatValue(-0, agieClassic)).toBe('0.0');
   });
   it('handles small negatives that round to zero', () => {
-    // toFixed(6) of -1e-9 is "-0.000000" -> reparses to 0.
+    // toFixed(5) of -1e-9 is "-0.00000" -> reparses to 0.
     expect(formatValue(-1e-9, agieClassic)).toBe('0.0');
   });
 });
@@ -61,18 +61,17 @@ describe('emitFile - agie-classic profile', () => {
     };
     const text = emitFile(prog, agieClassic, 'N358T1');
     expect(text).toBe(
-      '( N358T1.ISO )\n' +
-      'N0001 G90 ;\n' +
-      'N0002 G00 X-1.875 Y-3.025 ;\n' +
-      'N0003 G01 X-1.536 Y-1.9261 ;\n' +
-      'N0004 G03 X-2.214 Y-4.1239 I-0.339 J-1.0989 ;\n' +
-      'N0005 M02 ;\n',
+      '(  N358T1.ISO  )\r\n' +
+      'N0001 G00 X-1.875 Y-3.025 ;\r\n' +
+      'N0002 G01 X-1.536 Y-1.9261 ;\r\n' +
+      'N0003 G03 X-2.214 Y-4.1239 I-0.339 J-1.0989 ;\r\n' +
+      'N0004 M02 ;\r\n',
     );
   });
   it('omits a leading blank line', () => {
     const prog: Program = { start: { x: 0, y: 0 }, moves: [] };
     const text = emitFile(prog, agieClassic, 'X');
-    expect(text.startsWith('\n')).toBe(false);
-    expect(text.startsWith('( X.ISO )')).toBe(true);
+    expect(text.startsWith('\r\n')).toBe(false);
+    expect(text.startsWith('(  X.ISO  )')).toBe(true);
   });
 });

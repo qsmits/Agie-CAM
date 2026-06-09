@@ -7,9 +7,9 @@ import { getProfile, type Profile } from './profile';
 const ALIGNED_VALUE_WIDTH = 10;
 
 // When 'trimmed' fractional-digits mode is requested we format at this many
-// digits first and then strip trailing zeros.  6 matches the precision the
-// AGIE controller emits in its own samples (e.g. -1.0989).
-const TRIMMED_HIGH_PRECISION = 6;
+// digits first and then strip trailing zeros.  5 is the max precision in the
+// corpus (spec field format m6p655: ±6 integer digits, 5 decimals).
+const TRIMMED_HIGH_PRECISION = 5;
 
 /** Format the absolute-magnitude numeric body according to the profile's
  *  fractional-digits policy.  Returns the body (no sign) and whether the
@@ -55,6 +55,10 @@ function renderBody(v: number, profile: Profile): { body: string; negative: bool
  *    '-'.  Example: `25` → `'25.0'`, `-10` → `'-10.0'`.
  */
 export function formatValue(v: number, profile: Profile = getProfile(null)): string {
+  // Never let NaN/Infinity reach a machine file — fail the export instead.
+  if (!Number.isFinite(v)) {
+    throw new Error(`Non-finite coordinate value in G-code output: ${v}`);
+  }
   const { body, negative } = renderBody(v, profile);
 
   if (profile.coordPadding === 'aligned') {

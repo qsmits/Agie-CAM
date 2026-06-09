@@ -89,7 +89,7 @@ describe('emitMoves - POLYLINE', () => {
       closed: false,
     };
     const moves = emitMoves([{ entity: poly, reversed: false }]);
-    expect(moves).toEqual(['G01 X22.767021 Y-2.681294;']);
+    expect(moves).toEqual(['G01 X22.76702 Y-2.68129;']);
   });
   it('expands a bulge segment into an arc', () => {
     // 180-deg CCW arc from (0,0) to (1,0) with bulge=1
@@ -104,6 +104,26 @@ describe('emitMoves - POLYLINE', () => {
     const moves = emitMoves([{ entity: poly, reversed: false }]);
     expect(moves).toEqual(['G03 X1.0 Y0.0 I0.5 J0.0;']);
   });
+  it('skips zero-length closing segment when last vertex duplicates first', () => {
+    // Closed polyline with explicit duplicate at end (a common DXF pattern).
+    // When a closed polyline's last vertex equals the first, the closing edge is zero-length.
+    const poly: Entity = {
+      id: 'P4', type: 'LWPOLYLINE', layer: '0',
+      vertices: [
+        { x: 0, y: 0, bulge: 0.5 },
+        { x: 1, y: 1 },
+        { x: 0, y: 0 },  // duplicate of first vertex
+      ],
+      closed: true,
+    };
+    const moves = emitMoves([{ entity: poly, reversed: false }]);
+    // Segment 0-1 has bulge (becomes arc), segment 1->0 is linear, closing 0->0 is zero-length (skipped).
+    // G03 arc from (0,0) to (1,1) with I/J offsets (0.125, 0.875), then G01 back to (0,0).
+    expect(moves).toEqual([
+      'G03 X1.0 Y1.0 I0.125 J0.875;',
+      'G01 X0.0 Y0.0;',
+    ]);
+  });
 });
 
 describe('emitFile (agie-classic default)', () => {
@@ -112,17 +132,26 @@ describe('emitFile (agie-classic default)', () => {
       start: { x: 0, y: -20 },
       moves: [
         'G01 X0.0 Y-18.0;',
-        'G01 X22.767021 Y-2.681294;',
+        'G01 X22.76702 Y-2.68129;',
       ],
     };
     const text = emitFile(prog, undefined, 'TEST');
     expect(text).toBe(
-      '( TEST.ISO )\n' +
-      'N0001 G90 ;\n' +
-      'N0002 G00 X0.0 Y-20.0 ;\n' +
-      'N0003 G01 X0.0 Y-18.0 ;\n' +
-      'N0004 G01 X22.767021 Y-2.681294 ;\n' +
-      'N0005 M02 ;\n'
+      '(  TEST.ISO  )\r\n' +
+      'N0001 G00 X0.0 Y-20.0 ;\r\n' +
+      'N0002 G01 X0.0 Y-18.0 ;\r\n' +
+      'N0003 G01 X22.76702 Y-2.68129 ;\r\n' +
+      'N0004 M02 ;\r\n'
     );
+  });
+  it('strips parens from workname to prevent premature comment termination', () => {
+    const prog: Program = {
+      start: { x: 0, y: 0 },
+      moves: [],
+    };
+    const text = emitFile(prog, undefined, 'part_(1)_01');
+    // Parens should be stripped, resulting in "part_1_01"
+    expect(text).toContain('(  part_1_01.ISO  )\r\n');
+    expect(text).not.toContain('(  part_(1)_01.ISO  )');
   });
 });

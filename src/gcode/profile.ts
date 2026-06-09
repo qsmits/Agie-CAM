@@ -24,7 +24,7 @@ export type Profile = {
   // Header ----------------------------------------------------------------
   leadingBlankLine: boolean;
   /** Optional comment line emitted at the top.  `{workname}` is replaced
-   *  with the geometry filename stem. */
+   *  with the geometry filename stem. Parenthesized headers get corpus-style two-space padding; parens inside the workname are stripped. */
   headerComment?: string;
 
   // Coordinate formatting (used by formatAxis / formatValue) -------------
@@ -54,7 +54,7 @@ export const PROFILES: Record<string, Profile> = {
     coordPadding: 'compact',
     coordFractionalDigits: 'trimmed',
     positiveSign: 'none',
-    terminator: ' ;\n',
+    terminator: ' ;\r\n',
   },
 };
 
