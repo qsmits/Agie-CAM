@@ -15,8 +15,21 @@ export function validatePieceSetup(piece: PieceSetup): ExportValidationError[] {
   const name = piece.partName.trim();
   if (!name) {
     errors.push({ toolpath: '(piece)', reason: 'part name is required' });
-  } else if (/[<>:"/\\|?*\x00-\x1f]/.test(name)) {
-    errors.push({ toolpath: '(piece)', reason: 'part name contains characters unsafe for machine filenames' });
+  } else {
+    // OS/2 FAT16 8.3: stem must be uppercase [A-Z0-9_], max 8 chars.
+    // We do NOT silently transform — the operator must know the exact bundle filename.
+    const badChars = Array.from(new Set(name.split('').filter((c) => !/^[A-Z0-9_]$/.test(c))));
+    if (badChars.length > 0) {
+      errors.push({
+        toolpath: '(piece)',
+        reason: `part name must use only uppercase letters, digits, and underscores — invalid characters: ${badChars.map((c) => JSON.stringify(c)).join(', ')}`,
+      });
+    } else if (name.length > 8) {
+      errors.push({
+        toolpath: '(piece)',
+        reason: `part name must be ≤ 8 characters for OS/2 FAT16 8.3 — "${name}" is ${name.length} characters`,
+      });
+    }
   }
   if (!finitePositive(piece.height)) {
     errors.push({ toolpath: '(piece)', reason: 'height must be a positive finite number' });

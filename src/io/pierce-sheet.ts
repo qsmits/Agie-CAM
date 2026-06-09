@@ -1,6 +1,17 @@
 import type { PieceSetup, SblJob } from '../sbl/types';
 
 /**
+ * A pierce-hole entry for the drilling sheet.
+ * The `displayName` is the human-readable toolpath name the operator knows
+ * (e.g. "outer" or "pocket"), NOT the pass-suffixed workname (e.g. "OUTER1").
+ */
+export type PierceEntry = {
+  job: SblJob;
+  /** Human-readable toolpath name shown on the drilling sheet. */
+  displayName: string;
+};
+
+/**
  * Generate a human-readable text sheet of every pierce-hole location
  * the operator must pre-drill before running the EDM job.
  *
@@ -8,7 +19,7 @@ import type { PieceSetup, SblJob } from '../sbl/types';
  * the workpiece's logical zero, with the piece position (POSX/POSY)
  * carried only as a reference, not added to the coordinates.
  */
-export function generatePierceSheet(piece: PieceSetup, jobs: SblJob[]): string {
+export function generatePierceSheet(piece: PieceSetup, entries: PierceEntry[]): string {
   const lines: string[] = [];
   lines.push(`Agie Processor — Pierce Hole Drilling Sheet`);
   lines.push(`=`.repeat(45));
@@ -23,7 +34,7 @@ export function generatePierceSheet(piece: PieceSetup, jobs: SblJob[]): string {
   lines.push(`in the same frame as the part geometry.`);
   lines.push(``);
 
-  if (jobs.length === 0) {
+  if (entries.length === 0) {
     lines.push(`  (no toolpaths in this export)`);
     return lines.join('\n') + '\n';
   }
@@ -33,15 +44,15 @@ export function generatePierceSheet(piece: PieceSetup, jobs: SblJob[]): string {
   lines.push(header);
   lines.push(ruler);
 
-  jobs.forEach((job, i) => {
+  entries.forEach(({ job, displayName }, i) => {
     const n = String(i + 1).padStart(2, ' ');
     const x = job.startPoint.x.toFixed(3).padStart(13, ' ');
     const y = job.startPoint.y.toFixed(3).padStart(13, ' ');
     const d = job.cut.pierceDiameter.toFixed(2).padStart(7, ' ');
-    lines.push(`  ${n}  ${x}  ${y}  ${d}   ${job.workName}`);
+    lines.push(`  ${n}  ${x}  ${y}  ${d}   ${displayName}`);
   });
 
   lines.push(``);
-  lines.push(`Total holes: ${jobs.length}`);
+  lines.push(`Total holes: ${entries.length}`);
   return lines.join('\n') + '\n';
 }

@@ -107,9 +107,51 @@ describe('validatePieceSetup', () => {
     profile: 'agie-classic',
   };
 
-  it('rejects unsafe machine filename characters in the part name', () => {
-    expect(validatePieceSetup({ ...piece, partName: 'BAD/NAME' })).toEqual([
-      { toolpath: '(piece)', reason: 'part name contains characters unsafe for machine filenames' },
-    ]);
+  it('accepts a valid 8.3 part name (uppercase, ≤8 chars, [A-Z0-9_])', () => {
+    expect(validatePieceSetup({ ...piece, partName: 'PART' })).toEqual([]);
+    expect(validatePieceSetup({ ...piece, partName: 'STEUN' })).toEqual([]);
+    expect(validatePieceSetup({ ...piece, partName: 'RND16H7' })).toEqual([]);
+    expect(validatePieceSetup({ ...piece, partName: '02248881' })).toEqual([]);
+  });
+
+  it('rejects lowercase letters in part name (lists offending chars)', () => {
+    const errors = validatePieceSetup({ ...piece, partName: 'part' });
+    expect(errors).toHaveLength(1);
+    expect(errors[0].toolpath).toBe('(piece)');
+    // Should mention the bad chars
+    expect(errors[0].reason).toMatch(/invalid characters/);
+    expect(errors[0].reason).toContain('"p"');
+  });
+
+  it('rejects slashes in part name (lists offending chars)', () => {
+    const errors = validatePieceSetup({ ...piece, partName: 'BAD/NAME' });
+    expect(errors).toHaveLength(1);
+    expect(errors[0].reason).toMatch(/invalid characters/);
+    expect(errors[0].reason).toContain('"/"');
+  });
+
+  it('rejects hyphens in part name', () => {
+    const errors = validatePieceSetup({ ...piece, partName: 'BAD-NAME' });
+    expect(errors).toHaveLength(1);
+    expect(errors[0].reason).toContain('"-"');
+  });
+
+  it('rejects part name longer than 8 chars', () => {
+    const errors = validatePieceSetup({ ...piece, partName: 'TOOLONGNAME' });
+    expect(errors).toHaveLength(1);
+    expect(errors[0].reason).toMatch(/≤ 8 characters/);
+    expect(errors[0].reason).toContain('TOOLONGNAME');
+  });
+
+  it('rejects empty part name', () => {
+    const errors = validatePieceSetup({ ...piece, partName: '' });
+    expect(errors).toHaveLength(1);
+    expect(errors[0].reason).toBe('part name is required');
+  });
+
+  it('does NOT silently transform — rejects rather than fixing', () => {
+    // Lowercase 'part' must produce an error, not silently become 'PART'.
+    const errors = validatePieceSetup({ ...piece, partName: 'part' });
+    expect(errors.length).toBeGreaterThan(0);
   });
 });

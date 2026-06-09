@@ -4,7 +4,7 @@ import { emitMoves, emitFile } from '../gcode/emit';
 import { getProfile } from '../gcode/profile';
 import { emitSbl } from '../sbl/emit';
 import { emitMpf, emitNcl, emitSbr } from '../sbl/bundle';
-import { generatePierceSheet } from './pierce-sheet';
+import { generatePierceSheet, type PierceEntry } from './pierce-sheet';
 import type { SblJob, PieceSetup } from '../sbl/types';
 import { validatePieceSetup, validateToolpathExport, type ExportValidationError } from './export-validation';
 import type { Toolpath } from '../stores/toolpaths.svelte';
@@ -35,6 +35,11 @@ export type BuildFilesContext = {
  * Exported so that unit and integration tests can call it directly without
  * going through the Svelte store layer.  Production code calls it via
  * exportToolpaths(), which wires in the live store values.
+ *
+ * All emitted filenames are uppercase 8.3 (FAT16/OS/2 compatible):
+ *   - Stems: [A-Z0-9_], ≤8 chars including pass digit.
+ *   - Extension: always '.ISO' (uppercase).
+ *   - Collisions: deduped after pass-suffixing; unresolvable → export error.
  */
 export function buildFiles(
   toolpaths: Toolpath[],
@@ -47,14 +52,31 @@ export function buildFiles(
   if (!doc) return { kind: 'invalid', errors: [{ toolpath: '(none)', reason: 'no document loaded' }] };
   const errors: ExportValidationError[] = validatePieceSetup(piece);
 
+  // Allocate all per-pass filenames upfront so we can detect collisions early.
+  // Throws if any collision is unresolvable within 8.3 limits.
+  let allPassFilenames: ReturnType<typeof allocateFilenames>;
+  try {
+    allPassFilenames = allocateFilenames(
+      doc.filename,
+      toolpaths.map((t) => ({
+        id: t.id,
+        name: t.name,
+        passes: Math.max(1, Math.min(4, t.cut.passes || 1)),
+      })),
+    );
+  } catch (e) {
+    errors.push({ toolpath: '(filename)', reason: (e as Error).message });
+    return { kind: 'invalid', errors };
+  }
+
   const out = new Map<string, string>();
-  const named = allocateFilenames(doc.filename, toolpaths.map((t) => ({ id: t.id, name: t.name })));
 
   // Look up the post-processor profile once; unknown IDs fall back to the
   // default so old projects without a `profile` field still export cleanly.
   const profile = getProfile(piece.profile);
 
   const sblJobs: SblJob[] = [];
+  const pierceEntries: PierceEntry[] = [];
 
   for (const t of toolpaths) {
     const resolved = resolveFn(t);
@@ -75,8 +97,7 @@ export function buildFiles(
       circleStartAngle: resolved.kind === 'closed' ? resolved.circleStartAngle : undefined,
       profile,
     });
-    const baseFn = named.find((n) => n.id === t.id)!.filename;
-    const baseWorkname = baseFn.replace(/\.iso$/i, '');
+
     // Multi-pass: emit one Sub per pass with workname `<base><passIndex>`,
     // matching the naming convention from the corpus (e.g. N358T1, N358T2 for
     // a 2-pass cut named N358T).  Each pass references its own .ISO file
@@ -105,9 +126,30 @@ export function buildFiles(
     // not to the chain start.  Corpus: every ISO N0001 targets the pierce hole.
     const isoStart = piercePoint;
 
+    // The display name for the pierce sheet is the base toolpath name the
+    // operator knows, not the pass-suffixed workname.
+    const displayName = t.name || t.id;
+    let pierceEntryAdded = false;
+
     for (let pi = 1; pi <= passes; pi++) {
-      const workname = passes === 1 ? baseWorkname : `${baseWorkname}${pi}`;
-      const passFn = `${workname}.iso`;
+      // Look up the pre-allocated workname for this toolpath + passIndex.
+      const passEntry = allPassFilenames.find((p) => p.id === t.id && p.passIndex === pi);
+      if (!passEntry) {
+        errors.push({ toolpath: t.name || t.id, reason: `internal: no allocated filename for pass ${pi}` });
+        continue;
+      }
+      const workname = passEntry.workname;
+      const passFn = passEntry.filename; // already uppercase '.ISO'
+
+      // Belt-and-braces: verify no silent overwrite.
+      if (out.has(passFn)) {
+        errors.push({
+          toolpath: t.name || t.id,
+          reason: `filename collision: "${passFn}" would overwrite an existing file — rename the toolpath`,
+        });
+        continue;
+      }
+
       const text = emitFile({ start: isoStart, moves }, profile, workname);
       out.set(passFn, text);
       sblJobs.push({
@@ -118,6 +160,23 @@ export function buildFiles(
         passIndex: pi,
         passOf: passes,
       });
+
+      // Pierce sheet: one entry per physical pierce hole (= first pass only).
+      // Multi-pass uses the same hole for every pass.
+      if (!pierceEntryAdded) {
+        pierceEntries.push({
+          job: {
+            workName: workname,
+            cut: t.cut,
+            startPoint: piercePoint,
+            ccw,
+            passIndex: pi,
+            passOf: passes,
+          },
+          displayName,
+        });
+        pierceEntryAdded = true;
+      }
     }
   }
   if (errors.length) return { kind: 'invalid', errors };
@@ -136,13 +195,11 @@ export function buildFiles(
 
     // NCL lists every .ISO emitted above + the SBL + SBR (the MPF is the
     // entry point and is conventionally excluded from its own manifest).
-    const isoFilenames = Array.from(out.keys()).filter((k) => /\.iso$/i.test(k));
+    const isoFilenames = Array.from(out.keys()).filter((k) => /\.ISO$/i.test(k));
     out.set(`${basename}.NCL`, emitNcl(isoFilenames, basename));
 
-    // Pierce sheet: one entry per physical pierce hole (= per toolpath),
-    // not per pass.  Multi-pass uses the same hole for every pass.
-    const piercePassJobs = sblJobs.filter((j) => (j.passIndex ?? 1) === 1);
-    const sheet = generatePierceSheet(piece, piercePassJobs);
+    // Pierce sheet: one entry per physical pierce hole (= per toolpath, not per pass).
+    const sheet = generatePierceSheet(piece, pierceEntries);
     out.set(`${basename}-pierce-holes.txt`, sheet);
   }
   return out;
@@ -151,6 +208,10 @@ export function buildFiles(
 export async function exportToolpaths(): Promise<ExportResult> {
   const selected = toolpathsStore.toolpaths.filter((t) => t.selectedForExport);
   if (selected.length === 0) return { kind: 'no-toolpaths' };
+
+  // Capture document filename BEFORE the async zip.generateAsync — the store
+  // could theoretically change during the await.
+  const docFilename = documentStore.doc?.filename ?? 'export';
 
   const built = buildFiles(selected, {
     doc: documentStore.doc,
@@ -164,7 +225,8 @@ export async function exportToolpaths(): Promise<ExportResult> {
   const zip = new JSZip();
   for (const [name, text] of built) zip.file(name, text);
   const blob = await zip.generateAsync({ type: 'blob' });
-  const base = sanitizeFilenameStem((documentStore.doc?.filename ?? 'export').replace(/\.dxf$/i, ''), 'export');
+  // Use the pre-captured filename (not re-read from store after await).
+  const base = sanitizeFilenameStem(docFilename.replace(/\.dxf$/i, ''), 'EXPORT');
   downloadBlob(`${base}_bundle.zip`, blob);
   return { kind: 'success', count: built.size };
 }
