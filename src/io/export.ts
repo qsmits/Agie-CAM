@@ -5,48 +5,59 @@ import { getProfile } from '../gcode/profile';
 import { emitSbl } from '../sbl/emit';
 import { emitMpf, emitNcl, emitSbr } from '../sbl/bundle';
 import { generatePierceSheet } from './pierce-sheet';
-import type { SblJob } from '../sbl/types';
+import type { SblJob, PieceSetup } from '../sbl/types';
 import { validatePieceSetup, validateToolpathExport, type ExportValidationError } from './export-validation';
 import type { Toolpath } from '../stores/toolpaths.svelte';
 import { toolpathsStore } from '../stores/toolpaths.svelte';
 import { documentStore } from '../stores/document.svelte';
 import { pieceStore } from '../stores/piece.svelte';
-import type { Point } from '../dxf/types';
-
-/** Shoelace signed area; positive → CCW in math coords (Y up, as in DXF). */
-function isCCW(points: Point[]): boolean {
-  let s = 0;
-  for (let i = 0; i < points.length; i++) {
-    const a = points[i];
-    const b = points[(i + 1) % points.length];
-    s += a.x * b.y - b.x * a.y;
-  }
-  return s > 0;
-}
+import { resolvedWalkOrientation } from '../chain/orientation';
+import type { ResolvedToolpath } from '../chain/resolve';
+import type { DxfDocument } from '../dxf/types';
 
 export type ExportResult =
   | { kind: 'success'; count: number }
   | { kind: 'no-toolpaths' }
   | { kind: 'invalid'; errors: ExportValidationError[] };
 
-function buildFiles(
+export type BuildFilesContext = {
+  /** The loaded DXF document (provides filename for output naming). */
+  doc: DxfDocument | null;
+  /** Piece / machine setup used for SBL generation and validation. */
+  piece: PieceSetup;
+  /** Resolve a toolpath to a walk.  Defaults to toolpathsStore.resolveFull. */
+  resolveToolpathFn?: (t: Toolpath) => ResolvedToolpath;
+};
+
+/**
+ * Build the complete export file map for a list of toolpaths.
+ *
+ * Exported so that unit and integration tests can call it directly without
+ * going through the Svelte store layer.  Production code calls it via
+ * exportToolpaths(), which wires in the live store values.
+ */
+export function buildFiles(
   toolpaths: Toolpath[],
+  ctx?: BuildFilesContext,
 ): Map<string, string> | { kind: 'invalid'; errors: ExportValidationError[] } {
-  const doc = documentStore.doc;
+  const doc = ctx?.doc ?? documentStore.doc;
+  const piece = ctx?.piece ?? pieceStore.setup;
+  const resolveFn = ctx?.resolveToolpathFn ?? ((t: Toolpath) => toolpathsStore.resolveFull(t));
+
   if (!doc) return { kind: 'invalid', errors: [{ toolpath: '(none)', reason: 'no document loaded' }] };
-  const errors: ExportValidationError[] = validatePieceSetup(pieceStore.setup);
+  const errors: ExportValidationError[] = validatePieceSetup(piece);
 
   const out = new Map<string, string>();
   const named = allocateFilenames(doc.filename, toolpaths.map((t) => ({ id: t.id, name: t.name })));
 
   // Look up the post-processor profile once; unknown IDs fall back to the
   // default so old projects without a `profile` field still export cleanly.
-  const profile = getProfile(pieceStore.setup.profile);
+  const profile = getProfile(piece.profile);
 
   const sblJobs: SblJob[] = [];
 
   for (const t of toolpaths) {
-    const resolved = toolpathsStore.resolveFull(t);
+    const resolved = resolveFn(t);
     if (resolved.kind === 'invalid') {
       errors.push({ toolpath: t.name || t.id, reason: resolved.reason });
       continue;
@@ -72,13 +83,32 @@ function buildFiles(
     // with byte-identical contents — controller-side SORTOF + per-pass tech
     // tweaks differentiate rough from finish.  passes=1 keeps original naming.
     const passes = Math.max(1, Math.min(4, t.cut.passes || 1));
-    const ccw = resolved.kind === 'closed' && resolved.nodePoints.length >= 3
-      ? isCCW(resolved.nodePoints)
-      : undefined;
+
+    // Arc-aware orientation: always computed for closed chains, never for open
+    // (open chains use explicit left/right comp, not punch/die which needs ccw).
+    let ccw: boolean | undefined = undefined;
+    if (resolved.kind === 'closed') {
+      const ori = resolvedWalkOrientation(resolved);
+      if (ori === null) {
+        // Degenerate shape — surface as a validation error rather than letting
+        // the SBL emitter throw mid-build with a cryptic message.
+        errors.push({
+          toolpath: t.name || t.id,
+          reason: 'contour has zero or near-zero enclosed area — check for overlapping or folded-back segments',
+        });
+        continue;
+      }
+      ccw = ori.ccw;
+    }
+
+    // ISO G00: rapid to the pierce point (same coordinate the SBL stp uses),
+    // not to the chain start.  Corpus: every ISO N0001 targets the pierce hole.
+    const isoStart = piercePoint;
+
     for (let pi = 1; pi <= passes; pi++) {
       const workname = passes === 1 ? baseWorkname : `${baseWorkname}${pi}`;
       const passFn = `${workname}.iso`;
-      const text = emitFile({ start: resolved.startPoint, moves }, profile, workname);
+      const text = emitFile({ start: isoStart, moves }, profile, workname);
       out.set(passFn, text);
       sblJobs.push({
         workName: workname,
@@ -96,7 +126,6 @@ function buildFiles(
   // toolpath.  The controller loads the .MPF, which points at the .SBR, which
   // imports each AGIE.USING_<workname>.ISO logical name to its physical .ISO.
   if (sblJobs.length > 0) {
-    const piece = pieceStore.setup;
     const basename = piece.partName;
 
     out.set(`${basename}.SBL`, emitSbl(piece, sblJobs));
@@ -123,7 +152,11 @@ export async function exportToolpaths(): Promise<ExportResult> {
   const selected = toolpathsStore.toolpaths.filter((t) => t.selectedForExport);
   if (selected.length === 0) return { kind: 'no-toolpaths' };
 
-  const built = buildFiles(selected);
+  const built = buildFiles(selected, {
+    doc: documentStore.doc,
+    piece: pieceStore.setup,
+    resolveToolpathFn: (t) => toolpathsStore.resolveFull(t),
+  });
   if ('kind' in built) return built;
 
   // Always zip — a valid export is the full bundle (MPF + NCL + SBR + SBL +

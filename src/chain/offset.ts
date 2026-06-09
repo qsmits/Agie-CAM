@@ -11,16 +11,23 @@ export type WireSide = 'left' | 'right' | 'none';
 
 /**
  * Parse a wire diameter (mm) out of a free-form thread description
- * like "Berco Cut 0.25", "Cobra Cut D 0.30 mm", etc.  Returns the
- * radius in mm, or 0.125 (= 0.25 mm wire) if nothing parseable.
+ * like "Berco Cut 0.25", "Cobra Cut D 0.30 mm", "Cobra Cut 0.25 class 2", etc.
+ * Returns the radius in mm, or 0.125 (= 0.25 mm wire) if nothing parseable.
+ *
+ * Strategy: scan all numbers in the string left-to-right and return the FIRST
+ * one that falls in the plausible wire-diameter range [0.05, 0.5] mm.  This
+ * avoids picking a trailing integer like "class 2" or "Ra07" as the diameter.
  */
 export function wireRadiusFromThread(thread: string): number {
-  // Find the LAST decimal number in the string.
+  const WIRE_MIN = 0.05; // mm — thinnest practical EDM wire
+  const WIRE_MAX = 0.5;  // mm — thickest commonly used
   const matches = thread.match(/(\d+(?:\.\d+)?)/g);
   if (!matches || matches.length === 0) return 0.125;
-  const d = parseFloat(matches[matches.length - 1]);
-  if (!Number.isFinite(d) || d <= 0 || d > 5) return 0.125;
-  return d / 2;
+  for (const m of matches) {
+    const d = parseFloat(m);
+    if (Number.isFinite(d) && d >= WIRE_MIN && d <= WIRE_MAX) return d / 2;
+  }
+  return 0.125;
 }
 
 /** Compute offset segments for every entity in a walk. */

@@ -109,3 +109,46 @@ describe('orderChain - lone closed entities', () => {
     expect(r.startPoint).toEqual({ x: 1, y: 2 });
   });
 });
+
+// ─── Self-loop (near-closed arc) regression ───────────────────────────────────
+// A lone ARC that is nearly a full circle (359.9°) forms a self-loop edge
+// (firstNode === secondNode).  Previously, `reversed = next.edge.secondNode === cur`
+// was always true for self-loops, ignoring the user's direction choice.
+// After the fix: forward → reversed=false; reverse is handled upstream.
+
+import { resolveToolpath } from '../src/chain/resolve';
+
+describe('orderChain - self-loop ARC (near-closed 359.9°)', () => {
+  // A 359.9° CCW arc centred at origin, radius 5.
+  // startAngle just past 0, endAngle just before 2π: start/end nearly coincide.
+  const ALMOST_2PI = (359.9 * Math.PI) / 180;
+  const nearArc: Entity = {
+    id: 'NA',
+    type: 'ARC',
+    layer: '0',
+    center: { x: 0, y: 0 },
+    radius: 5,
+    startAngle: 0,
+    endAngle: ALMOST_2PI,
+  };
+
+  it('forward → walk[0].reversed === false', () => {
+    const r = resolveToolpath({
+      entities: [nearArc],
+      tolerance: 0.02,
+      direction: 'forward',
+    });
+    if (r.kind !== 'closed') throw new Error(`expected closed, got ${r.kind}`);
+    expect(r.walk[0].reversed).toBe(false);
+  });
+
+  it('reverse → walk[0].reversed === true', () => {
+    const r = resolveToolpath({
+      entities: [nearArc],
+      tolerance: 0.02,
+      direction: 'reverse',
+    });
+    if (r.kind !== 'closed') throw new Error(`expected closed, got ${r.kind}`);
+    expect(r.walk[0].reversed).toBe(true);
+  });
+});

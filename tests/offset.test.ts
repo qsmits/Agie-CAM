@@ -3,17 +3,26 @@ import { wireRadiusFromThread, offsetWalk } from '../src/chain/offset';
 import type { Entity } from '../src/dxf/types';
 
 describe('wireRadiusFromThread', () => {
+  // Original tests (behaviour unchanged for strings where FIRST plausible number = wire diameter).
   it('extracts radius from "Berco Cut 0.25"', () => {
     expect(wireRadiusFromThread('Berco Cut 0.25')).toBeCloseTo(0.125);
   });
-  it('uses the LAST number in the string', () => {
-    expect(wireRadiusFromThread('Cobra Cut A 0.30 mm')).toBeCloseTo(0.15);
+  it('"Cobra Cut 0.25 class 2": picks FIRST plausible number (0.25), not last (2)', () => {
+    // Before fix: last=2 → out of range → fallback 0.125.
+    // After fix: first in [0.05, 0.5] = 0.25 → radius 0.125.
+    expect(wireRadiusFromThread('Cobra Cut 0.25 class 2')).toBeCloseTo(0.125);
   });
-  it('falls back to 0.125 for unparseable', () => {
-    expect(wireRadiusFromThread('Generic Wire')).toBeCloseTo(0.125);
+  it('"Cobra Cut D 0.25 class 2": first plausible number = 0.25 → radius 0.125', () => {
+    expect(wireRadiusFromThread('Cobra Cut D 0.25 class 2')).toBeCloseTo(0.125);
   });
-  it('rejects implausible values (out of range)', () => {
+  it('falls back to 0.125 for no numbers', () => {
+    expect(wireRadiusFromThread('no numbers')).toBeCloseTo(0.125);
+  });
+  it('rejects all implausible values — falls back to 0.125', () => {
     expect(wireRadiusFromThread('Foo 12.0')).toBeCloseTo(0.125);
+  });
+  it('"Berco Cut 0.30 mm": picks 0.30 → radius 0.15', () => {
+    expect(wireRadiusFromThread('Berco Cut 0.30 mm')).toBeCloseTo(0.15);
   });
 });
 

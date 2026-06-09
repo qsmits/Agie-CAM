@@ -1,5 +1,19 @@
 import type { Point } from '../dxf/types';
 
+const TAU = 2 * Math.PI;
+
+/**
+ * Normalize an angular delta into [0, 2π).
+ *
+ * This is the canonical implementation shared by orientation.ts and measure.ts.
+ * A zero sweep stays zero; any negative delta is wrapped up into [0, 2π).
+ */
+export function normalizeSweep(delta: number): number {
+  let s = delta % TAU;
+  if (s < 0) s += TAU;
+  return s;
+}
+
 export function distance(a: Point, b: Point): number {
   const dx = a.x - b.x;
   const dy = a.y - b.y;

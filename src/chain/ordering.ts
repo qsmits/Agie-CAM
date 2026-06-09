@@ -198,7 +198,13 @@ export function orderChain(entities: Entity[], tolerance: number): ChainResult {
     const next = (adj.get(cur) ?? []).find(({ edge }) => !walked.has(edge));
     if (!next) break;
     walked.add(next.edge);
-    const reversed = next.edge.secondNode === cur;
+    // Self-loop edges (firstNode === secondNode, e.g. a near-closed arc) are
+    // always reached from cur === firstNode === secondNode, so the naive check
+    // `secondNode === cur` is always true and would always emit reversed=true,
+    // ignoring the user's direction choice.  For self-loops set reversed=false
+    // (the natural/forward direction) and let resolveToolpath flip it for 'reverse'.
+    const isSelfLoop = next.edge.firstNode === next.edge.secondNode;
+    const reversed = isSelfLoop ? false : next.edge.secondNode === cur;
     walk.push({ entityId: next.edge.entityId, reversed });
     cur = next.node;
     nodePoints.push(nodePoint(cur, buckets));

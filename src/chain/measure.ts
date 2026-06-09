@@ -5,18 +5,9 @@ import type {
   CircleEntity,
   PolylineEntity,
 } from '../dxf/types';
-import { distance, bulgeToArc } from './geometry';
+import { distance, bulgeToArc, normalizeSweep } from './geometry';
 
 export type Measurement = string;
-
-const TAU = 2 * Math.PI;
-
-/** Normalize an angle delta into [0, 2π).  A zero sweep stays zero. */
-function normalizeSweep(delta: number): number {
-  let s = delta % TAU;
-  if (s < 0) s += TAU;
-  return s;
-}
 
 export function lineLength(e: LineEntity): number {
   return distance(e.start, e.end);
@@ -41,7 +32,13 @@ export function polylineLength(e: PolylineEntity): number {
     const bulge = a.bulge ?? 0;
     if (bulge === 0) return distance(a, b);
     const arc = bulgeToArc(a, b, bulge);
-    const sweep = normalizeSweep(arc.endAngle - arc.startAngle);
+    // For a CCW arc (bulge > 0), the CCW sweep is endAngle − startAngle (normalised).
+    // For a CW arc (bulge < 0), endAngle − startAngle gives the CCW complement
+    // (360° − the actual CW sweep), inflating the length.  Use the CW sweep instead:
+    //   CW sweep = normalizeSweep(startAngle − endAngle).
+    const sweep = arc.ccw
+      ? normalizeSweep(arc.endAngle - arc.startAngle)
+      : normalizeSweep(arc.startAngle - arc.endAngle);
     return sweep * arc.radius;
   };
   for (let i = 0; i < vs.length - 1; i++) total += segLen(i, i + 1);

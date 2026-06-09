@@ -12,6 +12,7 @@
   import { distance, pointOnCircle } from './chain/geometry';
   import { offsetWalk, wireRadiusFromThread, type OffsetSegment } from './chain/offset';
   import { resolveCompSide } from './sbl/emit';
+  import { resolvedWalkOrientation } from './chain/orientation';
   import { pieceStore } from './stores/piece.svelte';
   import { autoSave } from './io/project';
   import { loadDxfFromText } from './io/load-dxf';
@@ -95,17 +96,6 @@
     return pointOnCircle(seg.center, seg.radius, seg.endAngle);
   }
 
-  /** Shoelace signed area > 0 → CCW in math coords (DXF: Y up). */
-  function pointsCCW(points: Point[]): boolean {
-    let s = 0;
-    for (let i = 0; i < points.length; i++) {
-      const a = points[i];
-      const b = points[(i + 1) % points.length];
-      s += a.x * b.y - b.x * a.y;
-    }
-    return s > 0;
-  }
-
   const SPARK_GAP_MM = 0.01;
 
   /** Compute a visual overlay for every toolpath that has at least one
@@ -147,8 +137,11 @@
       // set, in the toolpath's own color.
       let offsetSegs: OffsetSegment[] | undefined;
       if (t.cut.comp !== 'none') {
-        const ccw = resolved.kind === 'closed' && resolved.nodePoints.length >= 3
-          ? pointsCCW(resolved.nodePoints)
+        // Use arc-aware orientation for the visual; fall back to CCW when
+        // the contour is open or degenerate (open chains use explicit left/right
+        // comp anyway, so the fallback is safe for display purposes only).
+        const ccw = resolved.kind === 'closed'
+          ? (resolvedWalkOrientation(resolved)?.ccw ?? true)
           : true;
         const sblSide = resolveCompSide(t.cut.comp, ccw);
         const wireSide = sblSide === 'c_left' ? 'left'
