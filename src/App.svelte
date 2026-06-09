@@ -84,6 +84,17 @@
     return len < 1e-9 ? { x: 1, y: 0 } : { x: p.x / len, y: p.y / len };
   }
 
+  /** Start point of an offset segment — the actual wire position there. */
+  function offsetSegStart(seg: OffsetSegment): Point {
+    if (seg.kind === 'line') return seg.start;
+    return pointOnCircle(seg.center, seg.radius, seg.startAngle);
+  }
+  /** End point of an offset segment, used for the direction-arrow target. */
+  function offsetSegEnd(seg: OffsetSegment): Point {
+    if (seg.kind === 'line') return seg.end;
+    return pointOnCircle(seg.center, seg.radius, seg.endAngle);
+  }
+
   /** Shoelace signed area > 0 → CCW in math coords (DXF: Y up). */
   function pointsCCW(points: Point[]): boolean {
     let s = 0;
@@ -122,21 +133,10 @@
         continue;
       }
 
-      // Direction arrow: from start, pointing toward the next node (or, for a
-      // lone CIRCLE, tangent to the circle in the cut direction).
-      let arrowTo: Point | undefined;
-      if (resolved.nodePoints.length >= 2) {
-        arrowTo = resolved.nodePoints[1];
-      } else if (resolved.kind === 'closed' && resolved.circleStartAngle !== undefined) {
-        const dir = resolved.walk[0]?.reversed ? -1 : 1;
-        const a = resolved.circleStartAngle + dir * Math.PI / 2;
-        arrowTo = {
-          x: resolved.startPoint.x + Math.cos(a),
-          y: resolved.startPoint.y + Math.sin(a),
-        };
-      }
-
       // Candidate dots are interactive — show only on the active toolpath.
+      // Candidates stay at DXF vertices because that's where the chain can
+      // validly re-start; click handling resolves against the original
+      // geometry, not the offset path.
       let candidates: Point[] = [];
       if (isActive) {
         if (resolved.kind === 'open') candidates = [resolved.startPoint, resolved.endPoint];
@@ -159,7 +159,33 @@
         if (segs.length > 0) offsetSegs = segs;
       }
 
-      // Pierce circle — always visible, in the toolpath's color.
+      // When wire compensation is active the wire physically starts at the
+      // OFFSET path's first point, not at the DXF chain start.  Use it as
+      // the anchor for the start dot, direction arrow, and lead-in landing
+      // so the visual matches what's actually going to be cut.
+      const cutStart = offsetSegs ? offsetSegStart(offsetSegs[0]) : resolved.startPoint;
+
+      // Direction arrow: from `cutStart`, pointing along the first cut
+      // segment.  With compensation, that's the offset path's first segment;
+      // without, the next chain node (or, for a lone CIRCLE, tangent to the
+      // circle in the cut direction).
+      let arrowTo: Point | undefined;
+      if (offsetSegs) {
+        arrowTo = offsetSegEnd(offsetSegs[0]);
+      } else if (resolved.nodePoints.length >= 2) {
+        arrowTo = resolved.nodePoints[1];
+      } else if (resolved.kind === 'closed' && resolved.circleStartAngle !== undefined) {
+        const dir = resolved.walk[0]?.reversed ? -1 : 1;
+        const a = resolved.circleStartAngle + dir * Math.PI / 2;
+        arrowTo = {
+          x: cutStart.x + Math.cos(a),
+          y: cutStart.y + Math.sin(a),
+        };
+      }
+
+      // Pierce circle — always visible, in the toolpath's color.  The pierce
+      // hole itself is a physical drilled location and is NOT offset; the
+      // operator drills at the literal coordinate the SBL specifies.
       const piercePoint = t.piercePoint ?? resolved.startPoint;
       const pierce = {
         point: piercePoint,
@@ -167,12 +193,11 @@
         isOffContour: !!t.piercePoint,
       };
 
-      // Lead-in hint: only when pierce is meaningfully separated from the
-      // chain start (off-contour pierce).  On-contour pierces have no
-      // lead-in to draw.  Tangent direction is computed for tangent-mode
-      // entries so the Viewer can render a proper tangent arc.
-      const dx = piercePoint.x - resolved.startPoint.x;
-      const dy = piercePoint.y - resolved.startPoint.y;
+      // Lead-in hint: from pierce to wherever the wire begins cutting (the
+      // offset start when compensation is active, the chain start otherwise).
+      // Only render when the two are meaningfully separated.
+      const dx = piercePoint.x - cutStart.x;
+      const dy = piercePoint.y - cutStart.y;
       let leadIn: ViewerOverlay extends infer O ? O extends { leadIn?: infer L } ? L : never : never;
       if (Math.hypot(dx, dy) > 1e-6 && resolved.walk.length > 0) {
         const tangent = t.cut.entry.mode === 'tangent'
@@ -183,7 +208,7 @@
           : undefined;
         leadIn = {
           from: piercePoint,
-          to: resolved.startPoint,
+          to: cutStart,
           mode: t.cut.entry.mode,
           tangent,
         };
@@ -192,7 +217,7 @@
       out.push({
         toolpathId: t.id,
         color: t.color,
-        start: { point: resolved.startPoint, arrowTo, candidates },
+        start: { point: cutStart, arrowTo, candidates },
         snapSource: isActive ? snapSource?.point : undefined,
         offsetSegs,
         pierce,
