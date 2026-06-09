@@ -8,13 +8,15 @@ workpiece dialog.
 Load a DXF, group entities into toolpaths, set material and wire and quality
 once, export — get a complete five-file machine bundle ready to load.
 
-> **Status:** early, exploratory, machine-confirmation-pending. The output
-> format matches the dominant pattern seen in production files captured from a
-> live machine, but end-to-end "load on the controller and cut a part" is
-> still being validated. Use on real hardware at your own risk, and ideally
-> only with the controller in dry-run / simulation mode until you've
-> independently verified that what comes out matches what your machine
-> expects.
+> **Status:** early, corpus-verified, machine-load-unverified end-to-end. The
+> SBL and ISO emitters have been validated against 450 real files extracted
+> from the machine's own disk (256 `.ISO`, 47 `.SBL`, 147 `.MET`) plus the
+> controller's `NCNC2.FMT` format specification. Known structural divergences
+> from corpus patterns are documented in the machine-test checklist below.
+> End-to-end "load on the controller and cut a part" has not yet been tested.
+> Use on real hardware at your own risk, and ideally only with the controller
+> in dry-run / simulation mode until you've independently verified that what
+> comes out matches what your machine expects.
 
 Licensed under the [MIT License](LICENSE).
 
@@ -29,11 +31,48 @@ Licensed under the [MIT License](LICENSE).
   punch/die/left/right compensation, pierce-hole position and diameter,
   lead-in mode (perpendicular / tangent / library) with overshoot length,
   slug-retention tab length (`ID_SEPCUT`), 1–4 passes per toolpath.
-- Generates the full machine bundle (`MPF` + `NCL` + `SBR` + `SBL` + per-
-  toolpath/per-pass `ISO`) plus an operator drilling sheet listing every
-  pierce hole's coordinates and diameter.
+- Generates a machine bundle: corpus-verified `SBL` + per-toolpath/per-pass
+  `ISO` files, plus `MPF` / `NCL` / `SBR` (see note below), plus an operator
+  drilling sheet listing every pierce hole's coordinates and diameter.
 - Saves work as a single-file `.agp` project (DXF bundled inside) so you can
   hand the project file to someone else with no path-resolution drama.
+
+## A note on MPF / NCL / SBR
+
+The corpus-verified deliverable is the **SBL + ISO pair** — these are the
+files the controller historically loaded from floppy, and both formats are
+fully backed by the 450-file reference corpus and the `NCNC2.FMT` spec. The
+additional `MPF`, `NCL`, and `SBR` files in the bundle are **experimental and
+unverified**: no files of those types exist anywhere on the machine's disk, so
+their format is a best guess from documentation and reverse-engineering alone.
+The first machine test should not rely on them.
+
+## Machine-test checklist
+
+The recommended first machine test is a **single open-contour SBL + ISO pair
+only**. That configuration is 100% backed by the corpus: CRLF line endings,
+uppercase 8.3 filenames, no G90 prologue, M02 ending.
+
+Verify in this order:
+
+1. **SBL loads in the job editor without script errors.** If it fails, the
+   two structural divergences below are the first suspects.
+2. **Geometry preview matches expectations, including compensation side.**
+   Verify the wire offset is on the side you intended (punch/die vs
+   left/right).
+3. **Two accepted structural divergences from corpus SBLs to watch:**
+   - This tool always creates a `GROUP` object even for non-pocket cycles.
+     Corpus SBLs attach the `WORK` directly without an enclosing `GROUP`.
+   - `ENTRYMODE` / `EXITMODE` are emitted before the quality block. Corpus
+     puts them after `ID_THREAD`.
+   If the load fails or attributes are rejected, check these first.
+4. **Multi-pass: verify per-pass controller behavior.** Multi-pass exports
+   currently write byte-identical ISO geometry for every pass (same lead-in,
+   same contour). Real corpus passes have different geometry (rough vs finish
+   lead-ins). Confirm that the controller generates sane per-pass behavior
+   from identical geometry before relying on multi-pass output.
+5. **Travel limits are validated for extent only** (350 × 250 mm strokes).
+   Table placement is the operator's responsibility.
 
 ## Requirements
 
@@ -136,6 +175,23 @@ controller-specific behaviour that's hard to learn without a machine to
 poke — exact lead-in geometry, technology-database compatibility, file
 loading paths, etc. If you can run a test bundle on a real controller and
 report back, that's worth a lot.
+
+## Reverse-engineered references
+
+The `docs/reverse-engineering/` directory contains structured notes derived
+from the machine's OS/2 disk dump and software internals:
+
+- `controller-validation-rules.md` — validation rules and limits inferred
+  from the controller's format spec (`NCNC2.FMT`) and JESCRIPT interpreter.
+- `agiedb-format.md` — the AGIEDB technology database format (INI-style per
+  material/wire/quality; drives Phase 2 preset dropdowns).
+- `job-format.md` — the JOB queue file structure as used by the controller's
+  job manager.
+- `wire-catalog.md` — wire type and diameter catalog extracted from the
+  machine's tech database.
+
+`reference/` is gitignored. The raw corpus (ISO / SBL / MET files),
+`NCNC2.FMT`, and extracted catalog data live only in local checkouts.
 
 ## Why this exists
 
