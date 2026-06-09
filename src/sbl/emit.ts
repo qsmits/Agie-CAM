@@ -16,15 +16,113 @@ import {
  *
  * The geometry file referenced from each WORK uses the convention
  * "AGIE.USING_<workName>.ISO" (matches the samples from the OS/2 dump).
+ *
+ * Line-ending rules (verified against all 47 corpus SBLs):
+ *   - Every line is CRLF terminated.
+ *   - "Blank" separator lines are " \r\n" (a single space), matching the
+ *     exact byte pattern observed in every corpus SBL including RND16H7.SBL.
  */
+
+/** CRLF line separator — every real corpus SBL uses Windows line endings. */
+const CRLF = '\r\n';
+
+/**
+ * A blank separator line content — corpus files use a single space (not empty
+ * string).  Each entry in the lines[] array is joined with CRLF, so we push
+ * just ' ' (one space) and the join adds the CRLF terminator.
+ */
+const BLANK = ' ';
+
+/**
+ * Guard that a numeric value is finite before rendering it into SBL.
+ * Prevents NaN / Infinity / undefined from being silently emitted.
+ */
+function assertFinite(n: number, label: string): number {
+  if (!Number.isFinite(n)) {
+    throw new Error(`SBL emitter: non-finite value for ${label}: ${n}`);
+  }
+  return n;
+}
+
+/**
+ * Format a number for ID_HEIGHT — always 3 decimal places, no exponential
+ * notation.  Throws on non-finite input.
+ * Corpus: RND16H7.SBL "40.000", 24302601.SBL "13.113".
+ */
+function fmtFixed3(n: number, label: string): string {
+  assertFinite(n, label);
+  return n.toFixed(3);
+}
+
+/**
+ * Format a number for ID_DIAMETER / ID_SEPCUT — minimal decimal style:
+ * always at least one decimal, trailing zeros trimmed, no exponential.
+ *
+ * Corpus: "8.0" (RND16H7.SBL), "1.0" / "2.0" (STEUN.SBL), "0.5", "40.0"
+ * (226805.SBL, 226810.SBL), "5.0" (24302601.SBL), "50.0" / "25.0" (STEUN.SBL).
+ *
+ * Rules:
+ *   - 0     → "0"      (corpus ID_SEPCUT,"0" in 226805.SBL, 237239.SBL)
+ *   - 8     → "8.0"
+ *   - 2.35  → "2.35"
+ *   - 0.125 → "0.125"
+ *   - never exponential notation
+ */
+function fmtMinDecimal(n: number, label: string): string {
+  assertFinite(n, label);
+  // Special case: 0 emits as "0" (corpus ID_SEPCUT,"0" in 226805.SBL, 237239.SBL)
+  if (n === 0) return '0';
+  // toFixed(3) then strip trailing zeros, but keep at least one decimal place.
+  const s = n.toFixed(3).replace(/(\.\d*?)0+$/, '$1');
+  // If the regex left a trailing dot (e.g. "8."), add a zero → "8.0"
+  if (s.endsWith('.')) return s + '0';
+  return s;
+}
+
+/**
+ * Format safeZ / retractZ with one decimal place, matching corpus style.
+ * Corpus: every SBL has ID_VALSECP "2.0", ID_VALRETP "30.0" (RND16H7.SBL etc.)
+ */
+function fmtOneDecimal(n: number, label: string): string {
+  assertFinite(n, label);
+  // toFixed(1) gives exactly one decimal, no exponential notation.
+  return n.toFixed(1);
+}
+
+/**
+ * Format a lead-in/out length for ID_COMMPOINTENTRY / ID_COMMPOINTEXIT.
+ * Corpus patterns: "3.0", "0", "0.0" (226805.SBL, RND16H7.SBL, 237239.SBL).
+ *
+ * Rule: non-zero values always show one decimal; zero emits as "0".
+ *   RND16H7.SBL: ID_COMMPOINTENTRY "3.0", ID_COMMPOINTEXIT "0"
+ *   226805.SBL:  ID_COMMPOINTENTRY "3.0", ID_COMMPOINTEXIT "0"
+ *   237239.SBL:  ID_COMMPOINTENTRY "0.0", ID_COMMPOINTEXIT "0.0"
+ * We use: zero → "0", non-zero → toFixed(1) if no sub-decimal part, else natural.
+ */
+function fmtLeadLength(n: number, label: string): string {
+  assertFinite(n, label);
+  if (n === 0) return '0';
+  // Format with enough decimals to show the value but use toFixed(1) minimum
+  const s = String(n);
+  if (!s.includes('.')) return n.toFixed(1);
+  const m = s.match(/\.(\d+)$/);
+  if (m && m[1].length < 2) return n.toFixed(1);
+  return s;
+}
+
 export function emitSbl(piece: PieceSetup, jobs: SblJob[]): string {
+  // Validate piece numerics up front
+  assertFinite(piece.height, 'piece.height');
+  assertFinite(piece.safeZ, 'piece.safeZ');
+  assertFinite(piece.retractZ, 'piece.retractZ');
+
   const lines: string[] = [];
   lines.push(`'$Include "jescript.sbh"`);
-  lines.push('');
-  lines.push('');
+  lines.push(BLANK);  // corpus: " \r\n" blank line (two blank lines after include)
+  lines.push(BLANK);
   lines.push('sub SetOrigin');
-  lines.push('');
-  pieceAttr(lines, 'ID_HEIGHT', piece.height);
+  lines.push(BLANK);
+  pieceAttr(lines, 'ID_HEIGHT', fmtFixed3(piece.height, 'piece.height'));
   pieceAttr(lines, 'ID_NOMEOBJ', piece.partName);
   pieceAttr(lines, 'ID_MATERIAL', piece.material);
   pieceAttr(lines, 'ID_THREAD', piece.thread);
@@ -37,23 +135,53 @@ export function emitSbl(piece: PieceSetup, jobs: SblJob[]): string {
   pieceAttr(lines, 'ID_POSPOSX', '0');
   pieceAttr(lines, 'ID_POSPOSY', '0');
   pieceAttr(lines, 'ID_POSPOSZ', '0');
-  pieceAttr(lines, 'ID_VALSECP', piece.safeZ);
-  pieceAttr(lines, 'ID_VALRETP', piece.retractZ);
-  lines.push('');
+  pieceAttr(lines, 'ID_VALSECP', fmtOneDecimal(piece.safeZ, 'piece.safeZ'));
+  pieceAttr(lines, 'ID_VALRETP', fmtOneDecimal(piece.retractZ, 'piece.retractZ'));
+  lines.push(BLANK);
   lines.push('   ok=JE_GenerateAttrib(c_tecauto,c_tecauto_t)');
   lines.push('   ok=JE_GenerateAttrib(c_tecassign,c_tecass_fi)');
   lines.push('   ok=JE_GenerateAttrib(c_tecalert,c_tecalert_sea)');
-  lines.push('');
+  lines.push(BLANK);
   lines.push('end sub');
-  lines.push('');
+  lines.push(BLANK);
+
+  // Quality counter: auto-number QN1, QN2, QN3 … globally across all Subs.
+  // Corpus: every Sub gets a unique QN name — QN1 in Sub1, QN2 in Sub2, etc.
+  // (226805.SBL, 237239.SBL, STEUN.SBL, 236654.SBL, 3232321.SBL)
+  // Named qualities (Ra07, Daniel etc.) are emitted verbatim without renaming.
+  let qnCounter = 0;
+
+  // Start-point counter: globally incrementing across all Subs.
+  // Corpus: 226805.SBL stp1/stp2 in Sub1, stp4/stp5 in Sub2 (skips ok);
+  //         237239.SBL stp1/stp2 Sub1, stp3 Sub2;
+  //         STEUN.SBL  stp1 Sub1, stp2 Sub2, stp3 Sub3, stp4 Sub4.
+  // Monotonically increasing unique names — skips are fine per corpus.
+  let stpCounter = 0;
 
   jobs.forEach((job, i) => {
-    emitJobSub(lines, piece, job, i + 1);
+    const qName = resolveQualityName(job.cut.quality.name, ++qnCounter);
+    emitJobSub(lines, piece, job, i + 1, qName, stpCounter);
+    // Advance stpCounter by the number of stps this sub creates.
+    const { sortOf } = cycleConfig(
+      job.cut.cutType, job.cut.comp, job.ccw, job.passIndex ?? 1, job.passOf ?? 1,
+    );
+    stpCounter += stpScheme(job.cut.cutType, sortOf) === 'entry_exit' ? 2 : 1;
   });
 
   emitMainSub(lines, jobs.length);
 
-  return lines.join('\n');
+  return lines.join(CRLF) + CRLF;
+}
+
+/**
+ * Resolve the quality name to emit.
+ * If the user-supplied name is a QN-style name (QN<N>), replace with the
+ * globally-sequenced counter name (QN1, QN2 … matching the corpus pattern).
+ * Non-QN names (Ra07, Daniel, etc.) pass through unchanged.
+ */
+function resolveQualityName(name: string, counter: number): string {
+  if (/^QN\d*$/i.test(name)) return `QN${counter}`;
+  return name;
 }
 
 function q(value: string | number): string {
@@ -64,30 +192,66 @@ function pieceAttr(lines: string[], key: string, value: string | number): void {
   lines.push(`   ok=JE_AttribObject(PIECE,SETATTR,je_piece,NULL,NULL,NULL,${key},${q(value)},je_dim)`);
 }
 
-/** Map comp value (+ traversal direction for intent-based values) to the SBL
- *  constant.  Explicit 'left' / 'right' pass through verbatim. */
+/**
+ * Resolve the SBL wire-compensation constant from a semantic comp value
+ * and traversal direction.
+ *
+ * SAFETY: 'none' is not supported.  JESCRIPT.SBH defines:
+ *   c_open="T"   c_left="T"   c_die="T"   (all byte-identical!)
+ * so emitting c_open would silently apply left/die-side compensation.
+ * Throw clearly rather than emit a silently wrong value.
+ *
+ * Similarly, for intent-based values ('punch'/'die') the traversal direction
+ * (ccw) must be known.  If it is undefined the emitter throws — picking the
+ * wrong side on a closed contour is a machine-safety issue.  A later pipeline
+ * stage guarantees ccw is always computed for closed chains; for open chains
+ * use explicit 'left'/'right' instead of 'punch'/'die'.
+ *
+ * Explicit 'left' / 'right' pass through verbatim without needing ccw.
+ *
+ * CCW (interior on left of travel):  punch → wire outside → c_right; die → c_left.
+ * CW  (interior on right of travel): punch → wire outside → c_left;  die → c_right.
+ */
 export function resolveCompSide(
   comp: 'punch' | 'die' | 'left' | 'right' | 'none',
   ccw?: boolean,
-): 'c_left' | 'c_right' | 'c_open' {
-  if (comp === 'none') return 'c_open';
+): 'c_left' | 'c_right' {
+  if (comp === 'none') {
+    throw new Error(
+      "comp='none' cannot be emitted: JESCRIPT.SBH c_open==\"T\" is byte-identical to " +
+      'c_left/c_die and would silently apply compensation. Use explicit left/right instead.',
+    );
+  }
   if (comp === 'left') return 'c_left';
   if (comp === 'right') return 'c_right';
-  // Intent-based: derive side from traversal direction.
-  // CCW (interior on left of travel):  punch -> wire outside -> c_right; die -> c_left.
-  // CW  (interior on right of travel): punch -> wire outside -> c_left;  die -> c_right.
-  // Open chains (ccw undefined): default to the CCW interpretation; operator
-  // can flip in CAD by reversing chain direction (R key) if it's wrong.
-  const isCCW = ccw !== false;
-  if (comp === 'punch') return isCCW ? 'c_right' : 'c_left';
-  return isCCW ? 'c_left' : 'c_right';   // die
+  // Intent-based: require ccw to be known.
+  if (ccw === undefined) {
+    throw new Error(
+      `resolveCompSide: ccw is undefined for comp='${comp}'. ` +
+      'Cannot safely determine which side the wire goes on a closed contour. ' +
+      'Ensure ccw is computed before calling the SBL emitter.',
+    );
+  }
+  if (comp === 'punch') return ccw ? 'c_right' : 'c_left';
+  return ccw ? 'c_left' : 'c_right'; // die
 }
 
-/** SBL cycle label + ID_PUNCH value + optional ID_SORTOF for a given cut type
- *  and pass position.  For 'non_collar_contour' the wire side is fixed by
- *  convention (c_punch), not derived from traversal direction.  For pockets,
- *  SORTOF distinguishes single-pass (c_pocketing), rough first pass of
- *  multi-pass (c_pocketing1), and finish/skim later passes (c_pocketing2). */
+/**
+ * SBL cycle label + ID_PUNCH value + optional ID_SORTOF per cycle type.
+ *
+ * For 'non_collar_contour' the wire side is c_punch (fixed by cycle type,
+ * not from comp/direction).
+ *
+ * For pockets, SORTOF distinguishes:
+ *   - single-pass (passOf<=1):   c_pocketing
+ *   - rough first pass (1 of N): c_pocketing1
+ *   - finish later pass:         c_pocketing2
+ *
+ * Corpus evidence:
+ *   - 237239.SBL Sub1/Sub2, 206292.SBL Sub1/Sub2 — multi-pass pocket schema
+ *   - 226805.SBL — open contour schema
+ *   - RND16H7.SBL, 24302601.SBL, STEUN.SBL — non-collar schema
+ */
 function cycleConfig(
   cutType: 'open_contour' | 'pocketing' | 'non_collar_contour',
   comp: 'punch' | 'die' | 'left' | 'right' | 'none',
@@ -107,79 +271,262 @@ function cycleConfig(
   return { label: 'OPEN CONTOUR', punch: resolveCompSide(comp, ccw) };
 }
 
-function emitJobSub(lines: string[], piece: PieceSetup, job: SblJob, subNum: number): void {
+/**
+ * Start-point attribute scheme per cycle type.
+ *
+ * Corpus-derived rules (verified across all 47 SBLs):
+ *
+ *   OPEN CONTOUR + pocket-ROUGH (c_pocketing / c_pocketing1):
+ *     Creates stp1 (entry) + stp2 (exit).
+ *     Uses ID_STPENTRY, ID_STPOPEN, ID_STPEXIT, ID_STPOPEX.
+ *     Corpus: 226805.SBL (open contour), 237239.SBL Sub1 (pocket rough),
+ *             206292.SBL Sub1, SBL979XW.SBL prglp1.
+ *
+ *   NON-COLLAR CONTOUR + pocket-FINISH (c_pocketing2):
+ *     Creates a single stp using ID_STP + ID_STPMODE,c_work.
+ *     No stp2 created.
+ *     Corpus: RND16H7.SBL, 24302601.SBL, STEUN.SBL (non-collar);
+ *             237239.SBL Sub2, 206292.SBL Sub2 (pocket finish).
+ */
+type StpScheme = 'entry_exit' | 'single';
+
+function stpScheme(
+  cutType: 'open_contour' | 'pocketing' | 'non_collar_contour',
+  sortOf?: string,
+): StpScheme {
+  if (cutType === 'non_collar_contour') return 'single';
+  if (cutType === 'pocketing' && sortOf === 'c_pocketing2') return 'single';
+  return 'entry_exit';
+}
+
+function emitJobSub(
+  lines: string[],
+  piece: PieceSetup,
+  job: SblJob,
+  subNum: number,
+  qualityName: string,
+  stpBase: number,
+): void {
+  // Validate per-job numerics
+  assertFinite(job.startPoint.x, 'startPoint.x');
+  assertFinite(job.startPoint.y, 'startPoint.y');
+  assertFinite(job.cut.pierceDiameter, 'pierceDiameter');
+  assertFinite(job.cut.sepCut, 'sepCut');
+  assertFinite(job.cut.entry.leadLength, 'entry.leadLength');
+  assertFinite(job.cut.exit.leadLength, 'exit.leadLength');
+
   const group = piece.partName;
   const work = job.workName;
   const { label, punch, sortOf } = cycleConfig(
     job.cut.cutType, job.cut.comp, job.ccw, job.passIndex ?? 1, job.passOf ?? 1,
   );
-  const quality = job.cut.quality;
+
+  const isPocket = job.cut.cutType === 'pocketing';
+  const isNonCollar = job.cut.cutType === 'non_collar_contour';
+  const isPocketFinish = isPocket && sortOf === 'c_pocketing2';
+  const scheme = stpScheme(job.cut.cutType, sortOf);
+
+  // Named stp indices (1-based, globally unique across all subs).
+  // Each entry_exit sub uses two stp names; single subs use one.
+  const stp1Num = stpBase + 1;
+  const stp2Num = stpBase + 2; // only used for entry_exit scheme
+  const stp1Name = `stp${stp1Num}`;
+  const stp2Name = `stp${stp2Num}`;
 
   lines.push(`sub Sub${subNum}`);
-  lines.push('');
+  lines.push(BLANK);
   lines.push(`'---- ${label} cycle ----`);
-  lines.push('');
+  lines.push(BLANK);
 
   if (subNum === 1) {
     lines.push(`   ok=JE_Create(GROUP,je_piece,${q(group)},NULL)`);
-    lines.push('');
+    lines.push(BLANK);
+
+    // GROUP-level ID_SORTOF: only for pockets (first sub), right after GROUP creation.
+    // Corpus: 237239.SBL, 206292.SBL, SBL979XW.SBL — JE_AttribObject(GROUP,…ID_SORTOF,c_pocketing,…)
+    if (isPocket) {
+      lines.push(`   ok=JE_AttribObject(GROUP,SETATTR,je_piece,${q(group)},NULL,NULL,ID_SORTOF,c_pocketing,je_dim)`);
+    }
   }
+
   lines.push(`   ok=JE_Create(WORK,je_piece,${q(group)},${q(work)})`);
-  workAttr(lines, group, work, 'ID_GEOMETRY', `AGIE.USING_${work}.ISO`);
+
+  // WORK-level ID_SORTOF (for pockets only — c_pocketing1 or c_pocketing2)
   if (sortOf) workAttr(lines, group, work, 'ID_SORTOF', sortOf, true);
+
+  workAttr(lines, group, work, 'ID_GEOMETRY', `AGIE.USING_${work}.ISO`);
   workAttr(lines, group, work, 'ID_PUNCH', punch, /* literalValue */ true);
-  workAttr(lines, group, work, 'ID_WORKCOND', '1');
-  lines.push('');
-  lines.push(`   ok=JE_CreateQuality(je_piece,${q(quality.name)},${q(paramsToString(quality.params))},je_q1)`);
+
+  if (!isPocket) {
+    // WORKCOND: present on non-pocket cycles (open contour, non-collar).
+    // Corpus: non-collar uses "2" (STEUN.SBL, RND16H7.SBL); open contour uses "1" (226805.SBL).
+    // This is a technology/machining parameter that should become user-selectable later.
+    const workcond = isNonCollar ? '2' : '1';
+    workAttr(lines, group, work, 'ID_WORKCOND', workcond);
+  }
+
+  // Entry/exit mode (pocket rough emits both; pocket finish only entry; non-collar only entry)
+  workAttr(lines, group, work, 'ID_ENTRYMODE', ENTRY_MODE_SBL[job.cut.entry.mode], true);
+  if (scheme === 'entry_exit') {
+    workAttr(lines, group, work, 'ID_EXITMODE', ENTRY_MODE_SBL[job.cut.exit.mode], true);
+  }
+
+  if (isPocket) {
+    // Pocket: WORK-level ID_POSX/POSY appear right after ENTRYMODE/EXITMODE,
+    // before the blank line that precedes JE_CreateQuality.
+    // Corpus: 237239.SBL Sub1 lines 41-42, 206292.SBL Sub1 lines 41-42 (rough);
+    //         237239.SBL Sub2 lines 82-83, 206292.SBL Sub2 lines 82-83 (finish).
+    workAttr(lines, group, work, 'ID_POSX', '0');
+    workAttr(lines, group, work, 'ID_POSY', '0');
+  }
+
+  lines.push(BLANK);
+  lines.push(`   ok=JE_CreateQuality(je_piece,${q(qualityName)},${q(paramsToString(job.cut.quality.params))},je_q1)`);
   workAttr(lines, group, work, 'ID_QUALITY', 'je_q1', true);
   workAttr(lines, group, work, 'ID_THREAD', piece.thread);
-  workAttr(lines, group, work, 'ID_ENTRYMODE', ENTRY_MODE_SBL[job.cut.entry.mode], true);
-  workAttr(lines, group, work, 'ID_EXITMODE', ENTRY_MODE_SBL[job.cut.exit.mode], true);
-  workAttr(lines, group, work, 'ID_HEIGHT', piece.height);
-  workAttr(lines, group, work, 'ID_POSX', '0');
-  workAttr(lines, group, work, 'ID_POSY', '0');
-  workAttr(lines, group, work, 'ID_SEPCUT', String(job.cut.sepCut));
-  workAttr(lines, group, work, 'ID_REVCUT', 'T');
-  workAttr(lines, group, work, 'ID_COMMPOINTENTRY', job.cut.entry.leadLength);
-  workAttr(lines, group, work, 'ID_COMMPOINTEXIT', job.cut.exit.leadLength);
-  workAttr(lines, group, work, 'ID_PRIORITY', String(subNum * 10));
-  // Corpus-universal attributes: present in nearly every sample SBL the
-  // previous owner ran successfully on this controller.  Hidden defaults
-  // for now (not exposed in the UI) — the values below match the dominant
-  // settings in reference/iso_corpus/*.SBL.
-  workAttr(lines, group, work, 'ID_RADIUSMINLA', 'T');
-  workAttr(lines, group, work, 'ID_I_TYPE', 'c_radius_rm', true);
-  workAttr(lines, group, work, 'ID_E_TYPE', 'c_radius_rm', true);
-  lines.push('');
 
-  // Entry start point.
-  lines.push(`   ok=JE_CreateStartPoint(WORK,${q('stp1')},je_piece,${q(group)},${q(work)})`);
-  startAttr(lines, group, work, 'stp1', 'ID_POSX', job.startPoint.x.toFixed(3));
-  startAttr(lines, group, work, 'stp1', 'ID_POSY', job.startPoint.y.toFixed(3));
-  workAttr(lines, group, work, 'ID_STPENTRY', 'stp1');
-  workAttr(lines, group, work, 'ID_STPOPEN', 'c_work', true);
-  startAttr(lines, group, work, 'stp1', 'ID_STP_PL', AGIE_DEFAULT_STARTPOINT_PLANE);
-  startAttr(lines, group, work, 'stp1', 'ID_DIAMETER', String(job.cut.pierceDiameter));
+  if (!isPocket) {
+    // Non-pocket attributes only
+    lines.push(BLANK);
+    workAttr(lines, group, work, 'ID_HEIGHT', fmtFixed3(piece.height, 'piece.height'));
+    workAttr(lines, group, work, 'ID_POSX', '0');
+    workAttr(lines, group, work, 'ID_POSY', '0');
+    workAttr(lines, group, work, 'ID_SEPCUT', fmtMinDecimal(job.cut.sepCut, 'sepCut'));
+    // ID_REVCUT: present on open contour and non-collar, NEVER on pockets.
+    // Corpus: 237239.SBL & 206292.SBL (pockets) have NO ID_REVCUT;
+    //         226805.SBL (open) and RND16H7.SBL (non-collar) both have ID_REVCUT,"T".
+    workAttr(lines, group, work, 'ID_REVCUT', 'T');
+    workAttr(lines, group, work, 'ID_COMMPOINTENTRY', fmtLeadLength(job.cut.entry.leadLength, 'entry.leadLength'));
+    workAttr(lines, group, work, 'ID_COMMPOINTEXIT', fmtLeadLength(job.cut.exit.leadLength, 'exit.leadLength'));
+    // ID_PRIORITY: always "10" across all corpus files (226805, 237239, 206292, STEUN, RND16H7)
+    workAttr(lines, group, work, 'ID_PRIORITY', '10');
+    workAttr(lines, group, work, 'ID_RADIUSMINLA', 'T');
+    workAttr(lines, group, work, 'ID_I_TYPE', 'c_radius_rm', true);
+    workAttr(lines, group, work, 'ID_E_TYPE', 'c_radius_rm', true);
 
-  // Exit start point (same coordinates by default in v1: one drilled hole).
-  lines.push(`   ok=JE_CreateStartPoint(WORK,${q('stp2')},je_piece,${q(group)},${q(work)})`);
-  workAttr(lines, group, work, 'ID_STPEXIT', 'stp2');
-  workAttr(lines, group, work, 'ID_STPOPEX', 'c_work', true);
-  startAttr(lines, group, work, 'stp2', 'ID_POSX', job.startPoint.x.toFixed(3));
-  startAttr(lines, group, work, 'stp2', 'ID_POSY', job.startPoint.y.toFixed(3));
+    // ID_ENTRY,"2": NON-COLLAR only — 17/17 corpus non-collar files carry it.
+    // (RND16H7.SBL, 24302601.SBL, STEUN.SBL, 9692.SBL, 9994.SBL, …)
+    // Open contour does NOT carry ID_ENTRY (226805.SBL, 226810.SBL).
+    if (isNonCollar) {
+      workAttr(lines, group, work, 'ID_ENTRY', '2');
+    }
 
-  lines.push('');
+    lines.push(BLANK);
+  }
+
+  if (scheme === 'single') {
+    if (isNonCollar) {
+      // Non-collar single stp: POSX/POSY first, then ID_STP/STPMODE, then STP_PL, DIAMETER.
+      // Corpus order (STEUN.SBL Sub1 lines 55-61, 24302601.SBL lines 57-63):
+      //   CreateStp → POSX(stp) → POSY(stp) → ID_STP(WORK) → ID_STPMODE(WORK)
+      //   → ID_STP_PL(stp) → ID_DIAMETER(stp)
+      lines.push(`   ok=JE_CreateStartPoint(WORK,${q(stp1Name)},je_piece,${q(group)},${q(work)})`);
+      startAttr(lines, group, work, stp1Name, 'ID_POSX', job.startPoint.x.toFixed(3));
+      startAttr(lines, group, work, stp1Name, 'ID_POSY', job.startPoint.y.toFixed(3));
+      workAttr(lines, group, work, 'ID_STP', stp1Name);
+      workAttr(lines, group, work, 'ID_STPMODE', 'c_work', true);
+      startAttr(lines, group, work, stp1Name, 'ID_STP_PL', AGIE_DEFAULT_STARTPOINT_PLANE);
+      startAttr(lines, group, work, stp1Name, 'ID_DIAMETER', fmtMinDecimal(job.cut.pierceDiameter, 'pierceDiameter'));
+    } else if (isPocketFinish) {
+      // Pocket-finish single stp:
+      //   - ID_STP/STPMODE come BEFORE POSX/POSY (opposite of non-collar).
+      //   - NO ID_STP_PL (confirmed absent in 237239.SBL Sub2, 206292.SBL Sub2).
+      //   - After DIAMETER, emit WORK-level POSX/POSY/POSZ + I_TYPE/E_TYPE.
+      //
+      // Corpus order (237239.SBL Sub2 lines 90-100, 206292.SBL Sub2 lines 90-100):
+      //   CreateStp → ID_STP(WORK) → ID_STPMODE(WORK) → POSX(stp) → POSY(stp)
+      //   → DIAMETER(stp) → ID_POSX(WORK) → ID_POSY(WORK) → ID_POSZ(WORK)
+      //   → ID_I_TYPE(WORK) → ID_E_TYPE(WORK)
+      //
+      // Note: POSZ is job-dependent (237239: "0", 206292: "-20.000").
+      // We emit "0" as the default — callers handling fixture-height offsets must
+      // handle this at a higher level (the value isn't in the current SblJob type).
+      lines.push(`   ok=JE_CreateStartPoint(WORK,${q(stp1Name)},je_piece,${q(group)},${q(work)})`);
+      workAttr(lines, group, work, 'ID_STP', stp1Name);
+      workAttr(lines, group, work, 'ID_STPMODE', 'c_work', true);
+      startAttr(lines, group, work, stp1Name, 'ID_POSX', job.startPoint.x.toFixed(3));
+      startAttr(lines, group, work, stp1Name, 'ID_POSY', job.startPoint.y.toFixed(3));
+      startAttr(lines, group, work, stp1Name, 'ID_DIAMETER', fmtMinDecimal(job.cut.pierceDiameter, 'pierceDiameter'));
+      workAttr(lines, group, work, 'ID_POSX', '0');
+      workAttr(lines, group, work, 'ID_POSY', '0');
+      workAttr(lines, group, work, 'ID_POSZ', '0');
+      workAttr(lines, group, work, 'ID_I_TYPE', 'c_radius_rm', true);
+      workAttr(lines, group, work, 'ID_E_TYPE', 'c_radius_rm', true);
+    }
+  } else {
+    // Entry+exit start-point scheme: ID_STPENTRY/STPOPEN + ID_STPEXIT/STPOPEX
+    // Used for OPEN CONTOUR (226805.SBL) and pocket-ROUGH (237239.SBL Sub1, 206292.SBL Sub1).
+    //
+    // Attribute ORDER differs by cycle type:
+    //
+    //   OPEN CONTOUR (226805.SBL Sub1 lines 55-61, 226810.SBL Sub1 lines 55-61):
+    //     CreateStp1 → POSX(stp) → POSY(stp) → STPENTRY(WORK) → STPOPEN(WORK)
+    //     → STP_PL(stp) → DIAMETER(stp)
+    //
+    //   POCKET ROUGH (237239.SBL Sub1 lines 49-54, 206292.SBL Sub1 lines 49-54):
+    //     CreateStp1 → STPENTRY(WORK) → STPOPEN(WORK) → POSX(stp) → POSY(stp)
+    //     (no STP_PL or DIAMETER on stp1; DIAMETER placed on stp2 instead)
+
+    // For pockets in entry_exit mode (pocket rough), emit blank line before first JE_CreateStartPoint
+    // to match corpus pattern (237239.SBL, 206292.SBL Sub1 line 47).
+    if (isPocket) {
+      lines.push(BLANK);
+    }
+    lines.push(`   ok=JE_CreateStartPoint(WORK,${q(stp1Name)},je_piece,${q(group)},${q(work)})`);
+
+    if (!isPocket) {
+      // Open contour: POSX/POSY first, then STPENTRY/STPOPEN, then STP_PL and DIAMETER
+      startAttr(lines, group, work, stp1Name, 'ID_POSX', job.startPoint.x.toFixed(3));
+      startAttr(lines, group, work, stp1Name, 'ID_POSY', job.startPoint.y.toFixed(3));
+      workAttr(lines, group, work, 'ID_STPENTRY', stp1Name);
+      workAttr(lines, group, work, 'ID_STPOPEN', 'c_work', true);
+      startAttr(lines, group, work, stp1Name, 'ID_STP_PL', AGIE_DEFAULT_STARTPOINT_PLANE);
+      startAttr(lines, group, work, stp1Name, 'ID_DIAMETER', fmtMinDecimal(job.cut.pierceDiameter, 'pierceDiameter'));
+    } else {
+      // Pocket rough: STPENTRY/STPOPEN first, then POSX/POSY (no STP_PL, no DIAMETER on stp1)
+      workAttr(lines, group, work, 'ID_STPENTRY', stp1Name);
+      workAttr(lines, group, work, 'ID_STPOPEN', 'c_work', true);
+      startAttr(lines, group, work, stp1Name, 'ID_POSX', job.startPoint.x.toFixed(3));
+      startAttr(lines, group, work, stp1Name, 'ID_POSY', job.startPoint.y.toFixed(3));
+    }
+
+    // Exit start point (same coordinates by default in v1: one drilled hole).
+    lines.push(`   ok=JE_CreateStartPoint(WORK,${q(stp2Name)},je_piece,${q(group)},${q(work)})`);
+    workAttr(lines, group, work, 'ID_STPEXIT', stp2Name);
+    workAttr(lines, group, work, 'ID_STPOPEX', 'c_work', true);
+    startAttr(lines, group, work, stp2Name, 'ID_POSX', job.startPoint.x.toFixed(3));
+    startAttr(lines, group, work, stp2Name, 'ID_POSY', job.startPoint.y.toFixed(3));
+
+    if (isPocket) {
+      // Pocket rough: DIAMETER on stp2 (corpus: 237239.SBL, 206292.SBL)
+      startAttr(lines, group, work, stp2Name, 'ID_DIAMETER', fmtMinDecimal(job.cut.pierceDiameter, 'pierceDiameter'));
+    }
+  }
+
+  if (isPocket) {
+    // Pocket-specific trailing attributes (after start points)
+    workAttr(lines, group, work, 'ID_HEIGHT', fmtFixed3(piece.height, 'piece.height'));
+    workAttr(lines, group, work, 'ID_SEPCUT', fmtMinDecimal(job.cut.sepCut, 'sepCut'));
+    workAttr(lines, group, work, 'ID_COMMPOINTENTRY', fmtLeadLength(job.cut.entry.leadLength, 'entry.leadLength'));
+    workAttr(lines, group, work, 'ID_COMMPOINTEXIT', fmtLeadLength(job.cut.exit.leadLength, 'exit.leadLength'));
+    // ID_PRIORITY: always "10" across all corpus files (226805, 237239, 206292, STEUN, RND16H7)
+    workAttr(lines, group, work, 'ID_PRIORITY', '10');
+    // ID_RADIUSMINLA: pockets use "F" (237239.SBL Sub1 line 66, Sub2 line 106;
+    // 206292.SBL Sub1 line 66, Sub2 line 106); non-pocket uses "T" (226805.SBL, RND16H7.SBL).
+    workAttr(lines, group, work, 'ID_RADIUSMINLA', 'F');
+  }
+
+  lines.push(BLANK);
   lines.push(`   ok=JE_GenerateCuts(WORK,je_piece,${q(group)},${q(work)},ASDELETE,NULL)`);
   lines.push(`   ok=JE_GenerateCuts(WORK,je_piece,${q(group)},${q(work)},ASAGIE,NULL)`);
   lines.push('end sub');
-  lines.push('');
+  lines.push(BLANK);
 }
 
 function workAttr(
   lines: string[], group: string, work: string, key: string,
   value: string | number, literalValue = false,
 ): void {
-  // value is either a literal (constant like c_open, je_q1) or a string/number.
   const v = literalValue ? value : q(value);
   lines.push(`   ok=JE_AttribObject(WORK,SETATTR,je_piece,${q(group)},${q(work)},NULL,${key},${v},je_dim)`);
 }
@@ -194,12 +541,12 @@ function emitMainSub(lines: string[], jobCount: number): void {
   lines.push('sub main');
   lines.push(' ok=JE_Initiate');
   lines.push(' if (ok=0) then');
-  lines.push('');
+  lines.push(BLANK);
   lines.push('   SetOrigin');
   for (let i = 1; i <= jobCount; i++) {
     lines.push(`   Sub${i}`);
   }
-  lines.push('');
+  lines.push(BLANK);
   lines.push(`   ok=JE_AttribObject(PIECE,SETATTR,je_piece,je_grp,NULL,NULL,ID_STATEGY,${q(AGIE_DEFAULT_PIECE_STRATEGY)},je_dim)`);
   lines.push('   ok=JE_ClosePiece(je_piece)');
   lines.push(' else');

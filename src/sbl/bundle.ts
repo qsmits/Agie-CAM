@@ -10,8 +10,15 @@
  * piece (typically the partName); the .ISO files keep their per-toolpath/per-
  * pass names.
  *
- * Every bundle file uses CRLF line endings — the format observed on the
- * previous owner's working bundles in the OS/2 dump.
+ * AUDIT NOTE: The .MPF / .NCL / .SBR formats below are EXPERIMENTAL and
+ * UNVERIFIED against actual machine behaviour.  The OS/2 disk dump contained
+ * no .MPF, .NCL, or .SBR files anywhere — these formats are educated guesses
+ * based on the file references found inside corpus .SBL files.  The only
+ * corpus-verified deliverables are .SBL + .ISO.  Treat this module as a
+ * best-effort stub until tested on the live controller.
+ *
+ * CRLF line endings are used throughout; this matches the .SBL corpus pattern
+ * and is the safest choice for an OS/2-based controller file system.
  */
 
 const CRLF = '\r\n';
@@ -24,8 +31,9 @@ export function emitMpf(basename: string): string {
 /**
  * Manifest of every file in the bundle.  Header `###NCL1.0` then one line
  * per file.  We list every .ISO produced for this piece + the .SBL + the
- * .SBR; the .MPF (entry point) is conventionally omitted from its own
- * manifest, matching the previous-owner bundle pattern.
+ * .SBR; the .MPF (entry point) is omitted from its own manifest.
+ * NOTE: This format is experimental and unverified — no .NCL files were
+ * found on the machine disk dump.
  */
 export function emitNcl(isoFilenames: readonly string[], basename: string): string {
   const lines: string[] = ['###NCL1.0'];
@@ -39,6 +47,8 @@ export function emitNcl(isoFilenames: readonly string[], basename: string): stri
  * IMPORT directives mapping each AGIE.USING_<workname>.ISO logical name
  * (referenced by ID_GEOMETRY in the SBL) to its physical .ISO filename.
  * With one .ISO file per workname this is a 1:1 mapping.
+ * NOTE: This format is experimental and unverified — no .SBR files were
+ * found on the machine disk dump.
  */
 export function emitSbr(worknames: readonly string[]): string {
   return worknames

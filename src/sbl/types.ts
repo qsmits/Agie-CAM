@@ -33,7 +33,7 @@ export type CutSetup = {
   /**
    * Wire-diameter compensation choice.  Five values, in two flavours:
    *
-   *   Intent-based (derived from chain direction):
+   *   Intent-based (derived from chain direction — ccw must be known):
    *   - 'punch': keep the inside of the contour (cutting OUT a part).
    *     Wire sits OUTSIDE the contour.
    *   - 'die':   keep the outside of the contour (cutting a hole).
@@ -43,13 +43,21 @@ export type CutSetup = {
    *   - 'left':  ID_PUNCH = c_left  (wire offset to the left of travel)
    *   - 'right': ID_PUNCH = c_right (wire offset to the right of travel)
    *
-   *   Neutral:
-   *   - 'none':  ID_PUNCH = c_open  (no compensation)
+   *   UNSAFE / not supported:
+   *   - 'none': NOT supported by the SBL emitter.  JESCRIPT.SBH defines
+   *     c_open="T", which is byte-identical to c_left="T" and c_die="T" —
+   *     so emitting c_open would silently apply left/die-side compensation
+   *     rather than disabling it.  The emitter throws on 'none'.
+   *     The UI must validate and reject 'none' before reaching the emitter.
    *
    * For 'open_contour' and 'pocketing' the emitter resolves punch/die against
-   * traversal direction; left/right pass through unchanged.  For
+   * traversal direction (ccw); left/right pass through unchanged.  For
    * 'non_collar_contour' the emitter forces ID_PUNCH to c_punch regardless
-   * (the cycle type implies the side).
+   * (the cycle type implies the side; comp is ignored).
+   *
+   * For intent-based punch/die, ccw must be explicitly true or false — the
+   * emitter throws if ccw is undefined, because silently picking the wrong
+   * side on a closed contour is a machine-safety issue.
    */
   comp: 'punch' | 'die' | 'left' | 'right' | 'none';
   pierceDiameter: number;                  // ID_DIAMETER on entry start point (mm)
