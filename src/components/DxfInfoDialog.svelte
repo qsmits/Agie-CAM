@@ -35,6 +35,7 @@
       annotations: doc.annotations?.length ?? 0,
       points: doc.points?.length ?? 0,
       rawSize: documentStore.rawText?.length ?? 0,
+      units: doc.units ?? null,
     };
   });
 </script>
@@ -57,6 +58,13 @@
           <dt>name</dt><dd><code>{info.filename}</code></dd>
           <dt>size</dt><dd>{(info.rawSize / 1024).toFixed(1)} KB</dd>
           <dt>hash</dt><dd><code title={info.hash}>{info.hash.slice(0, 16)}…</code></dd>
+          <dt>units</dt><dd>
+            {#if info.units}
+              <code>{info.units}</code> — all coordinates scaled to mm
+            {:else}
+              <span class="warn">unknown ($INSUNITS missing) — assumed mm</span>
+            {/if}
+          </dd>
         </dl>
       </section>
 
@@ -103,7 +111,7 @@
         {#if info.skipped.length === 0}
           <p class="empty">Nothing was skipped — every entity in the file is either parsed or rendered as an annotation.</p>
         {:else}
-          <p class="note">These DXF entity types are present in the file but not handled by the parser. They don't render and aren't cut. Mostly they're either non-geometric (TEXT, ATTRIB) or 3D-only.</p>
+          <p class="note">Entities or conditions skipped during parsing — unsupported types (TEXT, ATTRIB, 3D-only), malformed entities, and unit/orientation warnings. None of these render or cut.</p>
           <table>
             <thead><tr><th>Type</th><th class="num">Count</th></tr></thead>
             <tbody>
@@ -157,4 +165,5 @@
   code { background: #f0f0f0; padding: 0 4px; border-radius: 3px; font-family: ui-monospace, monospace; font-size: 0.85em; }
   .empty { color: #666; font-style: italic; font-size: 0.85rem; }
   .note { color: #666; font-size: 0.8rem; margin: 0.2rem 0 0.4rem; }
+  .warn { color: #c07000; font-weight: 600; }
 </style>

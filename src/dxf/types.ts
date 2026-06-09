@@ -65,4 +65,6 @@ export type DxfDocument = {
   skipped: { type: string; count: number }[];
   annotations: DimensionAnnotation[];
   points: PointMarker[];
+  /** Detected unit system from $INSUNITS header, if present. */
+  units?: string;
 };

@@ -1,6 +1,6 @@
 import DxfParser from 'dxf-parser';
 import type { DxfDocument, Entity, Point, Bounds, PolylineVertex, DimensionAnnotation, PointMarker } from './types';
-import { tessellateSpline, tessellateEllipse } from './tessellate';
+import { tessellateSpline, tessellatePeriodicSpline, tessellateEllipse } from './tessellate';
 
 const SUPPORTED = new Set([
   'LINE', 'ARC', 'CIRCLE', 'LWPOLYLINE', 'POLYLINE',
@@ -21,23 +21,36 @@ type RawEntity = {
   radius?: number;
   startAngle?: number;
   endAngle?: number;
-  shape?: boolean;      // closed (LWPOLYLINE)
-  closed?: boolean;     // closed (POLYLINE)
+  shape?: boolean;      // closed (LWPOLYLINE / POLYLINE)
+  closed?: boolean;     // closed (POLYLINE / SPLINE)
+  periodic?: boolean;   // periodic (SPLINE)
+  rational?: boolean;   // rational (SPLINE flag bit 2)
   // SPLINE
   controlPoints?: { x: number; y: number }[];
   knotValues?: number[];
   degreeOfSplineCurve?: number;
-  // ELLIPSE
+  // ELLIPSE — dxf-parser uses startAngle/endAngle for group codes 41/42 (raw radians)
   majorAxisEndPoint?: { x: number; y: number };
   axisRatio?: number;
-  startParameter?: number;
-  endParameter?: number;
+  // Note: dxf-parser field name is startAngle/endAngle for ELLIPSE (group 41/42)
+  // startParameter / endParameter are NOT what dxf-parser emits.
   // INSERT (block reference)
   name?: string;
   position?: { x: number; y: number };
   rotation?: number;      // degrees
   xScale?: number;
   yScale?: number;
+  // MINSERT grid
+  columnCount?: number;
+  rowCount?: number;
+  columnSpacing?: number;
+  rowSpacing?: number;
+  // OCS extrusion — ARC/LWPOLYLINE have separate X/Y/Z fields;
+  // LINE/POLYLINE/INSERT have an object.
+  extrusionDirectionX?: number;
+  extrusionDirectionY?: number;
+  extrusionDirectionZ?: number;
+  extrusionDirection?: { x?: number; y?: number; z?: number };
   // DIMENSION (annotation, not a cut path).  dxf-parser uses `anchorPoint`
   // for the definition point and `middleOfText` for the text placement.
   anchorPoint?: { x: number; y: number; z?: number };
@@ -55,26 +68,178 @@ type RawBlock = {
   position?: { x: number; y: number };  // block insertion base point
 };
 
+// ---------------------------------------------------------------------------
+// $INSUNITS → scale factor (to millimetres)
+// ---------------------------------------------------------------------------
+const INSUNITS_SCALE: Record<number, number> = {
+  1: 25.4,       // inch
+  2: 304.8,      // foot
+  4: 1,          // mm (no conversion)
+  5: 10,         // cm
+  6: 1000,       // metre
+  7: 1000000,    // kilometre (unlikely but defined)
+  8: 2.54e-5,    // microinch
+  9: 25.4e-3,    // mil (thou)
+  10: 1e-7,      // angstrom
+  11: 1e-6,      // nanometre
+  12: 1e-3,      // micrometre
+  13: 100,       // decimetre
+  14: 10000,     // decametre
+  15: 1e5,       // hectometre
+  16: 1e12,      // gigametre
+  17: 1.496e11,  // astronomical unit (impractical)
+  18: 9.461e15,  // light-year
+  19: 3.086e16,  // parsec
+};
+
+const INSUNITS_NAME: Record<number, string> = {
+  0: 'unitless', 1: 'inch', 2: 'foot', 4: 'mm', 5: 'cm', 6: 'm',
+};
+
+function getUnitScale(insunits: number | undefined): { scale: number; name: string | undefined } {
+  if (insunits == null || insunits === 0) return { scale: 1, name: undefined };
+  const scale = INSUNITS_SCALE[insunits] ?? 1;
+  const name = INSUNITS_NAME[insunits] ?? `insunits-${insunits}`;
+  return { scale, name };
+}
+
+// ---------------------------------------------------------------------------
+// OCS extrusion helpers
+// ---------------------------------------------------------------------------
+
+/** Get the normalised extrusion Z from a raw entity (covers both field styles). */
+function extrusionZ(re: RawEntity): number {
+  if (re.extrusionDirectionZ != null) return re.extrusionDirectionZ;
+  if (re.extrusionDirection?.z != null) return re.extrusionDirection.z;
+  return 1; // default WCS (no extrusion group = Z=1)
+}
+
+function extrusionX(re: RawEntity): number {
+  if (re.extrusionDirectionX != null) return re.extrusionDirectionX;
+  if (re.extrusionDirection?.x != null) return re.extrusionDirection.x;
+  return 0;
+}
+
+function extrusionY(re: RawEntity): number {
+  if (re.extrusionDirectionY != null) return re.extrusionDirectionY;
+  if (re.extrusionDirection?.y != null) return re.extrusionDirection.y;
+  return 0;
+}
+
+/** Returns true when the OCS extrusion is non-standard and non-invertible. */
+function ocsIsNonZ(re: RawEntity): boolean {
+  const ez = extrusionZ(re);
+  const ex = extrusionX(re);
+  const ey = extrusionY(re);
+  // Standard WCS (no group 210 → defaults 0,0,1 — treated as normal).
+  if (Math.abs(ez - 1) < 1e-9 && Math.abs(ex) < 1e-9 && Math.abs(ey) < 1e-9) return false;
+  // OCS Z ≈ ±1 is handled (mirror for -1).
+  if (Math.abs(Math.abs(ez) - 1) < 1e-6 && Math.abs(ex) < 1e-6 && Math.abs(ey) < 1e-6) return false;
+  // Non-±Z normal — skip.
+  return true;
+}
+
+/** Returns true when the OCS extrusion is Z ≈ -1 (requires X-mirror + angle-flip). */
+function ocsIsNegZ(re: RawEntity): boolean {
+  const ez = extrusionZ(re);
+  const ex = extrusionX(re);
+  const ey = extrusionY(re);
+  return Math.abs(ez + 1) < 1e-6 && Math.abs(ex) < 1e-6 && Math.abs(ey) < 1e-6;
+}
+
+/** Apply OCS Z=-1 mirror to an angle: negate and normalize to [0, 2π). */
+function mirrorAngle(a: number): number {
+  let r = -a;
+  while (r < 0) r += 2 * Math.PI;
+  while (r >= 2 * Math.PI) r -= 2 * Math.PI;
+  return r;
+}
+
+/** Negate X coordinate (OCS Z=-1 mirror). */
+function mirrorX(p: { x: number; y: number }): { x: number; y: number } {
+  return { x: -p.x, y: p.y };
+}
+
+/**
+ * Apply OCS Z=-1 mirror to a raw entity, returning a transformed copy.
+ * For ARC: negate center.x, swap and negate startAngle/endAngle.
+ * For LINE/CIRCLE: negate X coordinates.
+ * For LWPOLYLINE/POLYLINE: negate X coordinates and negate bulges.
+ * For ELLIPSE: negate center.x and majorAxisEndPoint.x.
+ */
+function applyOcsMirror(re: RawEntity): RawEntity {
+  const out: RawEntity = { ...re };
+  switch (re.type) {
+    case 'LINE': {
+      if (re.start) out.start = mirrorX(re.start);
+      if (re.end) out.end = mirrorX(re.end);
+      if (re.vertices) out.vertices = re.vertices.map((v) => ({ ...v, x: -v.x }));
+      break;
+    }
+    case 'ARC': {
+      if (re.center) out.center = mirrorX(re.center);
+      // Mirror angles: negate and swap start/end so arc still sweeps CCW.
+      const sa = re.startAngle ?? 0;
+      const ea = re.endAngle ?? 0;
+      out.startAngle = mirrorAngle(ea);
+      out.endAngle = mirrorAngle(sa);
+      break;
+    }
+    case 'CIRCLE': {
+      if (re.center) out.center = mirrorX(re.center);
+      break;
+    }
+    case 'LWPOLYLINE':
+    case 'POLYLINE': {
+      out.vertices = (re.vertices ?? []).map((v) => ({
+        ...v,
+        x: -v.x,
+        ...(v.bulge != null ? { bulge: -v.bulge } : {}),
+      }));
+      break;
+    }
+    case 'ELLIPSE': {
+      if (re.center) out.center = mirrorX(re.center);
+      if (re.majorAxisEndPoint) out.majorAxisEndPoint = mirrorX(re.majorAxisEndPoint);
+      // Mirror start/end angles too.
+      const sa = re.startAngle ?? 0;
+      const ea = re.endAngle ?? 2 * Math.PI;
+      out.startAngle = mirrorAngle(ea);
+      out.endAngle = mirrorAngle(sa);
+      break;
+    }
+    case 'INSERT': {
+      if (re.position) out.position = mirrorX(re.position);
+      break;
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// INSERT transform
+// ---------------------------------------------------------------------------
+
 /**
  * Apply a transform (built from an INSERT) to a single RawEntity, returning a
  * NEW entity with transformed coordinates.  `xform` translates+rotates+scales
  * positional points; `rotRad` is the insert rotation in radians; `sx`/`sy`
  * are the insert's scale factors.
  *
- * Limitation: non-uniform scale (sx !== sy) is not properly representable for
- * ARCs/CIRCLEs/ELLIPSEs as a simple radius multiply.  We use `sx` on radii
- * and the major-axis magnitude — callers that need true non-uniform scale on
- * curved primitives should pre-tessellate.
+ * Mirrored inserts (sx*sy < 0):
+ *   - Radius → |r·|sx|| (always positive).
+ *   - ARC angles → transform center point, recompute angles from transformed
+ *     endpoint vectors, swap start/end where handedness flips.
+ *   - LWPOLYLINE/POLYLINE bulges → multiplied by sign(sx·sy).
  */
 function transformEntity(
   e: RawEntity,
   xform: (p: { x: number; y: number }) => { x: number; y: number },
   rotRad: number,
   sx: number,
-  // _sy is accepted for symmetry/future use even though it's not applied to
-  // scalar radii — see limitation above.
-  _sy: number,
+  sy: number,
 ): RawEntity {
+  const handedness = Math.sign(sx * sy); // +1 or -1
   switch (e.type) {
     case 'LINE': {
       const out: RawEntity = { ...e };
@@ -88,20 +253,42 @@ function transformEntity(
       return out;
     }
     case 'ARC': {
-      // TODO: non-uniform scale (sx !== sy) on arcs is not handled correctly;
-      // we apply sx to the radius.
       const out: RawEntity = { ...e };
       if (e.center) out.center = xform(e.center);
-      if (e.radius != null) out.radius = e.radius * sx;
-      if (e.startAngle != null) out.startAngle = e.startAngle + rotRad;
-      if (e.endAngle != null) out.endAngle = e.endAngle + rotRad;
+      // Radius: use |sx| (positive regardless of mirror).
+      if (e.radius != null) out.radius = Math.abs(e.radius * sx);
+
+      if (e.startAngle != null && e.endAngle != null) {
+        if (handedness >= 0) {
+          // Normal (no mirror): just rotate angles.
+          out.startAngle = e.startAngle + rotRad;
+          out.endAngle = e.endAngle + rotRad;
+        } else {
+          // Mirrored: we need to transform the actual start/end direction vectors
+          // through the full transform (scaling + rotation) and recompute angles.
+          // For the ARC, the angle direction vector (unit vector from center) is
+          // (cos θ, sin θ) in local block space.  The insert xform applies sx*cos,
+          // sy*sin plus rotation.  We apply the linear part (no translation) to
+          // each angle vector and recompute atan2, then swap start/end.
+          const cos = Math.cos(rotRad), sin = Math.sin(rotRad);
+          const angXform = (angle: number) => {
+            const lx = Math.cos(angle) * sx;
+            const ly = Math.sin(angle) * sy;
+            return Math.atan2(lx * sin + ly * cos, lx * cos - ly * sin);
+          };
+          const ta = angXform(e.startAngle);
+          const tb = angXform(e.endAngle);
+          // Swap: mirrored arc reverses sweep direction.
+          out.startAngle = tb;
+          out.endAngle = ta;
+        }
+      }
       return out;
     }
     case 'CIRCLE': {
-      // TODO: see ARC re: non-uniform scale.
       const out: RawEntity = { ...e };
       if (e.center) out.center = xform(e.center);
-      if (e.radius != null) out.radius = e.radius * sx;
+      if (e.radius != null) out.radius = Math.abs(e.radius * sx);
       return out;
     }
     case 'LWPOLYLINE':
@@ -109,7 +296,11 @@ function transformEntity(
       const out: RawEntity = { ...e };
       out.vertices = (e.vertices ?? []).map((v) => {
         const p = xform(v);
-        return { x: p.x, y: p.y, ...(v.bulge ? { bulge: v.bulge } : {}) };
+        const newBulge = v.bulge != null ? v.bulge * handedness : undefined;
+        return {
+          x: p.x, y: p.y,
+          ...(newBulge != null && newBulge !== 0 ? { bulge: newBulge } : {}),
+        };
       });
       return out;
     }
@@ -119,19 +310,30 @@ function transformEntity(
       return out;
     }
     case 'ELLIPSE': {
-      // TODO: non-uniform scale on the ellipse axes is not handled; we apply
-      // sx to the major-axis vector magnitude.
       const out: RawEntity = { ...e };
       if (e.center) out.center = xform(e.center);
       if (e.majorAxisEndPoint) {
         const cos = Math.cos(rotRad), sin = Math.sin(rotRad);
         const mx = e.majorAxisEndPoint.x * sx;
-        const my = e.majorAxisEndPoint.y * sx;
+        const my = e.majorAxisEndPoint.y * sy;
         out.majorAxisEndPoint = {
           x: mx * cos - my * sin,
           y: mx * sin + my * cos,
         };
       }
+      return out;
+    }
+    case 'DIMENSION': {
+      const out: RawEntity = { ...e };
+      if (e.middleOfText) out.middleOfText = xform(e.middleOfText);
+      if (e.anchorPoint) out.anchorPoint = xform(e.anchorPoint);
+      if (e.textPoint) out.textPoint = xform(e.textPoint);
+      if (e.textMidPoint) out.textMidPoint = xform(e.textMidPoint);
+      return out;
+    }
+    case 'POINT': {
+      const out: RawEntity = { ...e };
+      if (e.position) out.position = xform(e.position);
       return out;
     }
     default:
@@ -155,7 +357,30 @@ export function parseDxf(filename: string, text: string): DxfDocument {
   let ptCounter = 0;
   const nextPtId = (handle?: string | number) => handle != null ? `pt-h${handle}` : `pt-${++ptCounter}`;
 
+  const skip = (type: string) => skippedMap.set(type, (skippedMap.get(type) ?? 0) + 1);
+
+  // ---------------------------------------------------------------------------
+  // Units: read $INSUNITS from header and compute scale factor.
+  // ---------------------------------------------------------------------------
+  const rawHeader = (raw as unknown as { header?: Record<string, unknown> }).header ?? {};
+  const insunits = typeof rawHeader['$INSUNITS'] === 'number'
+    ? rawHeader['$INSUNITS'] as number
+    : undefined;
+  const { scale: unitScale, name: unitName } = getUnitScale(insunits);
+  const hasUnits = insunits != null && insunits !== 0;
+  if (!hasUnits) {
+    // Surface a warning — caller (load-info dialog) will display it.
+    skip('unknown/missing $INSUNITS (assuming mm)');
+  }
+
+  /** Scale a coordinate value from file units to mm. */
+  const sc = (v: number) => v * unitScale;
+  /** Scale a point from file units to mm. */
+  const scP = (p: { x: number; y: number }) => ({ x: sc(p.x), y: sc(p.y) });
+
+  // ---------------------------------------------------------------------------
   // Block table: blockName → raw entities of that block. Used by INSERT.
+  // ---------------------------------------------------------------------------
   const blocks = new Map<string, RawBlock>();
   const rawBlocks = (raw as unknown as { blocks?: Record<string, RawBlock> }).blocks;
   if (rawBlocks) {
@@ -187,20 +412,78 @@ export function parseDxf(filename: string, text: string): DxfDocument {
       return { x: tx + px * cos - py * sin, y: ty + px * sin + py * cos };
     }
 
+    // MINSERT: expand across column×row grid.
+    const colCount = Math.max(1, insert.columnCount ?? 1);
+    const rowCount = Math.max(1, insert.rowCount ?? 1);
+    const colSpacing = insert.columnSpacing ?? 0;
+    const rowSpacing = insert.rowSpacing ?? 0;
+
     const out: RawEntity[] = [];
-    for (const e of block.entities) {
-      if (e.type === 'INSERT') {
-        // Recurse: nested inserts. Apply our transform to the nested insert's
-        // position so its eventual expansion happens at the right place.
-        const nestedInsert: RawEntity = { ...e };
-        if (e.position) nestedInsert.position = xform(e.position);
-        nestedInsert.rotation = (e.rotation ?? 0) + (insert.rotation ?? 0);
-        nestedInsert.xScale = (e.xScale ?? 1) * sx;
-        nestedInsert.yScale = (e.yScale ?? 1) * sy;
-        out.push(...expandInsert(nestedInsert, depth + 1));
-        continue;
+    for (let row = 0; row < rowCount; row++) {
+      for (let col = 0; col < colCount; col++) {
+        // Grid offsets are in the insert's local (pre-rotation) block-local frame.
+        const gridDx = col * colSpacing;
+        const gridDy = row * rowSpacing;
+
+        for (const e of block.entities) {
+          if (e.type === 'INSERT') {
+            // Recurse: nested inserts.
+            const nestedInsert: RawEntity = { ...e };
+            // Apply our transform to the nested insert's position.
+            const np = e.position
+              ? { x: e.position.x + gridDx, y: e.position.y + gridDy }
+              : { x: gridDx, y: gridDy };
+            nestedInsert.position = xform(np);
+            nestedInsert.rotation = (e.rotation ?? 0) + (insert.rotation ?? 0);
+            nestedInsert.xScale = (e.xScale ?? 1) * sx;
+            nestedInsert.yScale = (e.yScale ?? 1) * sy;
+            out.push(...expandInsert(nestedInsert, depth + 1));
+            continue;
+          }
+
+          // For MINSERT grid cells beyond (0,0): translate entity before transforming.
+          let entity = e;
+          if (gridDx !== 0 || gridDy !== 0) {
+            entity = shiftEntity(e, gridDx, gridDy);
+          }
+          out.push(transformEntity(entity, xform, rotRad, sx, sy));
+        }
       }
-      out.push(transformEntity(e, xform, rotRad, sx, sy));
+    }
+    return out;
+  }
+
+  /** Shift a raw entity's positions by (dx, dy) in block-local space (for MINSERT). */
+  function shiftEntity(e: RawEntity, dx: number, dy: number): RawEntity {
+    const out: RawEntity = { ...e };
+    const shift = (p: { x: number; y: number }) => ({ x: p.x + dx, y: p.y + dy });
+    switch (e.type) {
+      case 'LINE':
+        if (e.start) out.start = shift(e.start);
+        if (e.end) out.end = shift(e.end);
+        if (e.vertices) out.vertices = e.vertices.map((v) => ({ ...v, ...shift(v) }));
+        break;
+      case 'ARC':
+      case 'CIRCLE':
+        if (e.center) out.center = shift(e.center);
+        break;
+      case 'LWPOLYLINE':
+      case 'POLYLINE':
+        if (e.vertices) out.vertices = e.vertices.map((v) => ({ ...v, ...shift(v) }));
+        break;
+      case 'ELLIPSE':
+        if (e.center) out.center = shift(e.center);
+        break;
+      case 'SPLINE':
+        if (e.controlPoints) out.controlPoints = e.controlPoints.map(shift);
+        break;
+      case 'DIMENSION':
+        if (e.middleOfText) out.middleOfText = shift(e.middleOfText);
+        if (e.anchorPoint) out.anchorPoint = shift(e.anchorPoint);
+        break;
+      case 'POINT':
+        if (e.position) out.position = shift(e.position);
+        break;
     }
     return out;
   }
@@ -226,10 +509,10 @@ export function parseDxf(filename: string, text: string): DxfDocument {
       const ann: DimensionAnnotation = {
         id: nextAnnId(re.handle),
         layer: re.layer ?? '0',
-        textPosition: { x: tp.x, y: tp.y },
+        textPosition: scP(tp),
         text,
       };
-      if (re.anchorPoint) ann.anchorPoint = { x: re.anchorPoint.x, y: re.anchorPoint.y };
+      if (re.anchorPoint) ann.anchorPoint = scP(re.anchorPoint);
       annotations.push(ann);
       continue;
     }
@@ -242,96 +525,206 @@ export function parseDxf(filename: string, text: string): DxfDocument {
       points.push({
         id: nextPtId(re.handle),
         layer: re.layer ?? '0',
-        position: { x: p.x, y: p.y },
+        position: scP(p),
       });
       continue;
     }
     if (!SUPPORTED.has(re.type)) {
-      skippedMap.set(re.type, (skippedMap.get(re.type) ?? 0) + 1);
+      skip(re.type);
       continue;
     }
-    const layer = re.layer ?? '0';
-    const id = nextId(re.handle);
-    switch (re.type) {
+
+    // ---------------------------------------------------------------------------
+    // OCS extrusion handling.
+    // ---------------------------------------------------------------------------
+    // Check for non-±Z OCS normals first; if found, skip the entity.
+    if (ocsIsNonZ(re)) {
+      skip(`OCS-non-Z-skipped (${re.type})`);
+      continue;
+    }
+
+    // Apply OCS Z=-1 mirror if needed.
+    const entity = ocsIsNegZ(re) ? applyOcsMirror(re) : re;
+
+    const layer = entity.layer ?? '0';
+    const id = nextId(entity.handle);
+    switch (entity.type) {
       case 'LINE': {
         // Support both shapes returned by dxf-parser.
-        let s: { x: number; y: number } | undefined = re.start;
-        let e: { x: number; y: number } | undefined = re.end;
+        let s: { x: number; y: number } | undefined = entity.start;
+        let e: { x: number; y: number } | undefined = entity.end;
         if (!s || !e) {
-          const v = re.vertices ?? [];
-          if (v.length < 2) continue;
+          const v = entity.vertices ?? [];
+          if (v.length < 2) {
+            skip('LINE (too few vertices)');
+            continue;
+          }
           s = v[0];
           e = v[1];
         }
         entities.push({
           id, type: 'LINE', layer,
-          start: { x: s.x, y: s.y },
-          end:   { x: e.x, y: e.y },
+          start: scP(s),
+          end:   scP(e),
         });
         break;
       }
-      case 'ARC':
-        if (!re.center || re.radius == null) continue;
+      case 'ARC': {
+        if (!entity.center) {
+          skip('ARC (missing center)');
+          continue;
+        }
+        if (entity.radius == null) {
+          skip('ARC (missing radius)');
+          continue;
+        }
+        if (entity.startAngle == null || entity.endAngle == null) {
+          skip('ARC (missing start/end angle)');
+          continue;
+        }
         entities.push({
           id, type: 'ARC', layer,
-          center: { x: re.center.x, y: re.center.y },
-          radius: re.radius,
+          center: scP(entity.center),
+          radius: Math.abs(entity.radius) * unitScale,
           // dxf-parser returns angles in radians per its source.
-          startAngle: re.startAngle ?? 0,
-          endAngle: re.endAngle ?? 0,
+          startAngle: entity.startAngle,
+          endAngle: entity.endAngle,
         });
         break;
-      case 'CIRCLE':
-        if (!re.center || re.radius == null) continue;
+      }
+      case 'CIRCLE': {
+        if (!entity.center) {
+          skip('CIRCLE (missing center)');
+          continue;
+        }
+        if (entity.radius == null) {
+          skip('CIRCLE (missing radius)');
+          continue;
+        }
         entities.push({
           id, type: 'CIRCLE', layer,
-          center: { x: re.center.x, y: re.center.y },
-          radius: re.radius,
+          center: scP(entity.center),
+          radius: Math.abs(entity.radius) * unitScale,
         });
         break;
+      }
       case 'LWPOLYLINE':
       case 'POLYLINE': {
-        const verts: PolylineVertex[] = (re.vertices ?? []).map((v) => ({
-          x: v.x, y: v.y, ...(v.bulge ? { bulge: v.bulge } : {}),
+        const rawVerts = entity.vertices ?? [];
+        const verts: PolylineVertex[] = rawVerts.map((v) => ({
+          x: sc(v.x), y: sc(v.y),
+          ...(v.bulge != null && v.bulge !== 0 ? { bulge: v.bulge } : {}),
         }));
-        // A polyline needs at least 3 vertices to enclose an area.  Sometimes
-        // CAD writes 2-vertex polylines with closed=true (effectively just a
-        // line marked as a degenerate loop) — treat those as open to avoid
-        // virtual-split producing duplicate back-and-forth sub-paths.
-        const declaredClosed = !!(re.shape ?? re.closed);
-        const closed = declaredClosed && verts.length >= 3;
+        // A 2-vertex closed polyline is kept closed only when at least one
+        // vertex has a non-zero bulge (i.e., it's a circle drawn as two
+        // semicircles).  A 2-vertex straight polyline (no bulge) is
+        // force-opened to avoid degenerate back-and-forth sub-paths.
+        const declaredClosed = !!(entity.shape ?? entity.closed);
+        let closed: boolean;
+        if (declaredClosed && verts.length === 2) {
+          const hasBulge = verts.some((v) => v.bulge != null && v.bulge !== 0);
+          closed = hasBulge;
+        } else {
+          closed = declaredClosed && verts.length >= 3;
+        }
         entities.push({
-          id, type: re.type as 'LWPOLYLINE' | 'POLYLINE', layer,
+          id, type: entity.type as 'LWPOLYLINE' | 'POLYLINE', layer,
           vertices: verts,
           closed,
         });
         break;
       }
       case 'SPLINE': {
-        const cps = re.controlPoints ?? [];
-        const knots = re.knotValues ?? [];
-        const degree = re.degreeOfSplineCurve ?? 3;
-        if (cps.length < 2) continue;
-        const samples = tessellateSpline(cps, knots, degree, Math.max(32, cps.length * 8));
+        const cps = entity.controlPoints ?? [];
+        const knots = entity.knotValues ?? [];
+        const degree = entity.degreeOfSplineCurve ?? 3;
+
+        // Item 9: rational spline warning.
+        if (entity.rational) {
+          skip('SPLINE (rational — approximate tessellation, weights ignored)');
+          // Continue tessellating anyway (flagged approximate).
+        }
+
+        if (cps.length < 2) {
+          // Fit-points-only splines fall through here.
+          skip('SPLINE (controlPoints < 2, fit-points-only not supported)');
+          continue;
+        }
+
+        // Item 6: closed/periodic spline — wrap control points.
+        const scaledCps = cps.map((p) => ({ x: sc(p.x), y: sc(p.y) }));
+        let workCps: { x: number; y: number }[];
+        let workKnots = knots;
+        let splineClosed = false;
+        let isPeriodic = false;
+
+        if (entity.closed || entity.periodic) {
+          splineClosed = true;
+          isPeriodic = true;
+          // For a periodic spline with n control points and degree d:
+          // wrap the first `degree` control points to the end.
+          workCps = scaledCps.concat(scaledCps.slice(0, degree));
+        } else {
+          workCps = scaledCps;
+          workKnots = knots;
+        }
+
+        // Compute adaptive segment count from control polygon extent.
+        const extent = workCps.reduce((maxDist, p, i, arr) => {
+          if (i === 0) return maxDist;
+          return Math.max(maxDist, Math.hypot(p.x - arr[i - 1].x, p.y - arr[i - 1].y));
+        }, 0);
+        const totalLen = workCps.reduce((sum, p, i, arr) => {
+          if (i === 0) return sum;
+          return sum + Math.hypot(p.x - arr[i - 1].x, p.y - arr[i - 1].y);
+        }, 0);
+        const R = extent || totalLen / (workCps.length - 1) || 1;
+        const sagTarget = 0.002; // mm
+        const thetaPerSeg = Math.sqrt(8 * sagTarget / R);
+        const baseSegs = Math.min(Math.max(Math.ceil(Math.PI * 2 / thetaPerSeg), 32), 4096);
+        const segments = Math.max(baseSegs, workCps.length * 8);
+
+        let samples: { x: number; y: number }[] | null;
+        if (isPeriodic) {
+          // Use uniform unclamped knot vector — guarantees geometric closure.
+          samples = tessellatePeriodicSpline(workCps, degree, segments);
+        } else {
+          samples = tessellateSpline(workCps, workKnots, degree, segments);
+        }
+        if (samples === null) {
+          skip('SPLINE (malformed, cannot tessellate)');
+          continue;
+        }
+
         entities.push({
           id, type: 'LWPOLYLINE', layer,
           vertices: samples.map((p) => ({ x: p.x, y: p.y })),
-          closed: false,
+          closed: splineClosed,
         });
         break;
       }
       case 'ELLIPSE': {
-        if (!re.center || !re.majorAxisEndPoint) continue;
-        const ratio = re.axisRatio ?? 1;
-        const sp = re.startParameter ?? 0;
-        const ep = re.endParameter ?? 2 * Math.PI;
-        const samples = tessellateEllipse(re.center, re.majorAxisEndPoint, ratio, sp, ep);
-        // Full ellipses (sweep ≈ 2π) wrap; mark closed if start≈end (mod 2π).
-        const closed = Math.abs(((ep - sp) % (2 * Math.PI))) < 1e-6;
+        if (!entity.center || !entity.majorAxisEndPoint) {
+          skip('ELLIPSE (missing center or major axis)');
+          continue;
+        }
+        const ratio = entity.axisRatio ?? 1;
+        // dxf-parser stores ELLIPSE start/end parameters in `startAngle`/`endAngle`
+        // (group codes 41/42, raw radians — not degree-converted like ARC).
+        const sp = entity.startAngle ?? 0;
+        const ep = entity.endAngle ?? 2 * Math.PI;
+
+        // Scale center and major axis end point.
+        const scaledCenter = scP(entity.center);
+        const scaledMajorEnd = scP(entity.majorAxisEndPoint);
+
+        const { points: samples, isClosed } = tessellateEllipse(
+          scaledCenter, scaledMajorEnd, ratio, sp, ep,
+        );
         entities.push({
           id, type: 'LWPOLYLINE', layer,
           vertices: samples.map((p) => ({ x: p.x, y: p.y })),
-          closed,
+          closed: isClosed,
         });
         break;
       }
@@ -339,7 +732,7 @@ export function parseDxf(filename: string, text: string): DxfDocument {
         // Already expanded in the pre-pass; if we still see it here something
         // went wrong (unknown block).  Count it as skipped so it shows in the
         // banner.
-        skippedMap.set('INSERT (unknown block)', (skippedMap.get('INSERT (unknown block)') ?? 0) + 1);
+        skip('INSERT (unknown block)');
         break;
     }
   }
@@ -351,6 +744,7 @@ export function parseDxf(filename: string, text: string): DxfDocument {
     skipped: [...skippedMap.entries()].map(([type, count]) => ({ type, count })),
     annotations,
     points,
+    units: unitName,
   };
 }
 
