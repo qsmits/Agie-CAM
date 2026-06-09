@@ -474,8 +474,12 @@
         {:else}
           {@const aStart = { x: seg.center.x + seg.radius * Math.cos(seg.startAngle), y: seg.center.y + seg.radius * Math.sin(seg.startAngle) }}
           {@const aEnd   = { x: seg.center.x + seg.radius * Math.cos(seg.endAngle),   y: seg.center.y + seg.radius * Math.sin(seg.endAngle) }}
-          {@const _sweep0 = seg.endAngle - seg.startAngle}
-          {@const sweep = (_sweep0 % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI)}
+          <!-- Contract: startAngle/endAngle are in traversal order (entry→exit).
+               Compute sweep IN THE DIRECTION of travel so large-arc flag is correct.
+               CCW: angular distance from start to end going counter-clockwise = normalize(end - start).
+               CW:  angular distance from start to end going clockwise       = normalize(start - end). -->
+          {@const _rawSweep = seg.ccw ? (seg.endAngle - seg.startAngle) : (seg.startAngle - seg.endAngle)}
+          {@const sweep = (_rawSweep % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI)}
           {@const large = sweep > Math.PI ? 1 : 0}
           <!-- DXF CCW (Y-up) becomes CW in SVG (Y-down): sweep flag 0 = CCW in world. -->
           {@const sweepFlag = seg.ccw ? 0 : 1}

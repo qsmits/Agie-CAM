@@ -4,7 +4,18 @@ import { pointOnCircle, bulgeToArc } from './geometry';
 /** A geometric segment in the offset-preview path. */
 export type OffsetSegment =
   | { kind: 'line'; start: Point; end: Point }
-  | { kind: 'arc'; center: Point; radius: number; startAngle: number; endAngle: number; ccw: boolean };
+  | {
+      kind: 'arc';
+      center: Point;
+      radius: number;
+      /**
+       * For arcs, startAngle/endAngle are in TRAVERSAL order (startAngle = wire entry,
+       * endAngle = exit); ccw gives the sweep direction between them.
+       */
+      startAngle: number;
+      endAngle: number;
+      ccw: boolean;
+    };
 
 /** Side of travel that the wire is on. */
 export type WireSide = 'left' | 'right' | 'none';
@@ -55,13 +66,34 @@ function offsetEntity(e: Entity, reversed: boolean, side: WireSide, d: number): 
       // DXF arcs go CCW from startAngle to endAngle.  When traversed forward
       // (not reversed) the wire travels CCW around center.  Reversed → CW.
       const cwTraversal = reversed;
-      return [offsetArc(e.center, e.radius, e.startAngle, e.endAngle, cwTraversal, side, d)];
+      // For CW traversal, emit angles in traversal order (endAngle → startAngle)
+      // so startAngle is always the wire's entry point and endAngle the exit.
+      const sa = cwTraversal ? e.endAngle : e.startAngle;
+      const ea = cwTraversal ? e.startAngle : e.endAngle;
+      return [offsetArc(e.center, e.radius, sa, ea, cwTraversal, side, d)];
     }
     case 'CIRCLE': {
-      // Lone CIRCLE; same rules as ARC, sweeping the full circle.
-      // Direction comes from `reversed` (CCW unless reversed).
+      // Lone CIRCLE sweeps the full 2π.  A single 0→2π arc segment normalises
+      // to sweep=0 in the SVG path and renders nothing, so split into two
+      // half-arcs in traversal order (mirroring how gcode/emit.ts emitCircle
+      // does it).
       const cwTraversal = reversed;
-      return [offsetArc(e.center, e.radius, 0, 2 * Math.PI, cwTraversal, side, d)];
+      // Both traversal directions use the same 0→π / π→2π split; the ccw flag alone encodes direction.
+      if (!cwTraversal) {
+        // CCW: 0 → π, then π → 2π (=0) — use 2π so both legs have distinct angles
+        return [
+          offsetArc(e.center, e.radius, 0, Math.PI, false, side, d),
+          offsetArc(e.center, e.radius, Math.PI, 2 * Math.PI, false, side, d),
+        ];
+      } else {
+        // CW (reversed): traversal from 0 going CW, so 0 → -π (=π going CW),
+        // then continue to -2π (=0).  In traversal-order angle convention (entry→exit):
+        // first leg: entry=0, exit=π (CW from 0 to π is the lower half); second: entry=π, exit=2π≡0.
+        return [
+          offsetArc(e.center, e.radius, 0, Math.PI, true, side, d),
+          offsetArc(e.center, e.radius, Math.PI, 2 * Math.PI, true, side, d),
+        ];
+      }
     }
     case 'LWPOLYLINE':
     case 'POLYLINE': {
@@ -77,6 +109,8 @@ function offsetEntity(e: Entity, reversed: boolean, side: WireSide, d: number): 
           const arc = bulgeToArc(a, b, bulge);
           // bulgeToArc reports CCW when bulge>0.  Traversal direction here =
           // CCW iff arc.ccw, i.e. cwTraversal = !arc.ccw.
+          // bulgeToArc gives startAngle at `a` (entry) and endAngle at `b`
+          // (exit), already in traversal order — no angle swap needed.
           segs.push(offsetArc(arc.center, arc.radius, arc.startAngle, arc.endAngle, !arc.ccw, side, d));
         }
       }
@@ -121,6 +155,9 @@ function offsetArc(
   if (!cwTraversal) delta = side === 'left' ? -d : +d;
   else              delta = side === 'left' ? +d : -d;
   const newR = Math.max(radius + delta, 0.0001);
+  // Contract: startAngle/endAngle are in traversal order — startAngle is the
+  // wire's entry point, endAngle is the exit point, regardless of ccw flag.
+  // The Viewer must compute the sweep in the direction of the ccw flag.
   return {
     kind: 'arc',
     center,
