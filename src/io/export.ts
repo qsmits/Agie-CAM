@@ -1,12 +1,13 @@
 import JSZip from 'jszip';
 import { allocateFilenames, sanitizeFilenameStem } from '../gcode/filename';
 import { emitMoves, emitFile } from '../gcode/emit';
-import { getProfile } from '../gcode/profile';
+import { getProfileStrict } from '../gcode/profile';
 import { emitSbl } from '../sbl/emit';
 import { emitMpf, emitNcl, emitSbr } from '../sbl/bundle';
 import { generatePierceSheet, type PierceEntry } from './pierce-sheet';
 import type { SblJob, PieceSetup } from '../sbl/types';
-import { validatePieceSetup, validateToolpathExport, type ExportValidationError } from './export-validation';
+import { MAX_PASSES } from '../sbl/types';
+import { validatePieceSetup, validateToolpathExport, validateCrossToolpaths, type ExportValidationError } from './export-validation';
 import type { Toolpath } from '../stores/toolpaths.svelte';
 import { toolpathsStore } from '../stores/toolpaths.svelte';
 import { documentStore } from '../stores/document.svelte';
@@ -50,10 +51,16 @@ export function buildFiles(
   const resolveFn = ctx?.resolveToolpathFn ?? ((t: Toolpath) => toolpathsStore.resolveFull(t));
 
   if (!doc) return { kind: 'invalid', errors: [{ toolpath: '(none)', reason: 'no document loaded' }] };
-  const errors: ExportValidationError[] = validatePieceSetup(piece);
+  const errors: ExportValidationError[] = [
+    ...validatePieceSetup(piece),
+    ...validateCrossToolpaths(toolpaths, piece),
+  ];
 
   // Allocate all per-pass filenames upfront so we can detect collisions early.
   // Throws if any collision is unresolvable within 8.3 limits.
+  // The Math.max(1, Math.min(MAX_PASSES, ...)) clamp is ONLY for filename allocation
+  // stability — out-of-range passes is rejected by validateToolpathExport before any
+  // file is emitted; this is not a business-logic clamp.
   let allPassFilenames: ReturnType<typeof allocateFilenames>;
   try {
     allPassFilenames = allocateFilenames(
@@ -61,7 +68,7 @@ export function buildFiles(
       toolpaths.map((t) => ({
         id: t.id,
         name: t.name,
-        passes: Math.max(1, Math.min(4, t.cut.passes || 1)),
+        passes: Math.max(1, Math.min(MAX_PASSES, t.cut.passes || 1)),
       })),
     );
   } catch (e) {
@@ -71,9 +78,14 @@ export function buildFiles(
 
   const out = new Map<string, string>();
 
-  // Look up the post-processor profile once; unknown IDs fall back to the
-  // default so old projects without a `profile` field still export cleanly.
-  const profile = getProfile(piece.profile);
+  // Look up the post-processor profile (strict — unknown IDs are an export error).
+  let profile: ReturnType<typeof getProfileStrict>;
+  try {
+    profile = getProfileStrict(piece.profile);
+  } catch (e) {
+    errors.push({ toolpath: '(piece)', reason: (e as Error).message });
+    return { kind: 'invalid', errors };
+  }
 
   const sblJobs: SblJob[] = [];
   const pierceEntries: PierceEntry[] = [];
@@ -98,12 +110,8 @@ export function buildFiles(
       profile,
     });
 
-    // Multi-pass: emit one Sub per pass with workname `<base><passIndex>`,
-    // matching the naming convention from the corpus (e.g. N358T1, N358T2 for
-    // a 2-pass cut named N358T).  Each pass references its own .ISO file
-    // with byte-identical contents — controller-side SORTOF + per-pass tech
-    // tweaks differentiate rough from finish.  passes=1 keeps original naming.
-    const passes = Math.max(1, Math.min(4, t.cut.passes || 1));
+    // passes is validated by validateToolpathExport — use as-is (already in 1..MAX_PASSES).
+    const passes = t.cut.passes;
 
     // Arc-aware orientation: always computed for closed chains, never for open
     // (open chains use explicit left/right comp, not punch/die which needs ccw).

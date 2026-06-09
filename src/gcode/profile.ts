@@ -60,8 +60,25 @@ export const PROFILES: Record<string, Profile> = {
 
 export const DEFAULT_PROFILE_ID = 'agie-classic';
 
-/** Look up a profile by id, falling back to the default if unknown. */
+/** Look up a profile by id, falling back to the default if unknown.
+ *  Safe for display contexts (settings panels, dropdowns). */
 export function getProfile(id: string | undefined | null): Profile {
   if (id && PROFILES[id]) return PROFILES[id];
   return PROFILES[DEFAULT_PROFILE_ID];
+}
+
+/**
+ * Strict variant for export contexts.
+ * Unknown profile id → throws an Error so buildFiles surfaces it as an
+ * export error rather than silently using the wrong ISO format.
+ */
+export function getProfileStrict(id: string | undefined | null): Profile {
+  if (id && PROFILES[id]) return PROFILES[id];
+  if (!id) {
+    return PROFILES[DEFAULT_PROFILE_ID];
+  }
+  throw new Error(
+    `post-processor profile '${id}' not found — check the Piece Setup ` +
+    `dropdown.  Known profiles: ${Object.keys(PROFILES).join(', ')}.`,
+  );
 }

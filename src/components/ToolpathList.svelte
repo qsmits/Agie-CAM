@@ -148,10 +148,14 @@
                 </select>
               </label>
               {#if t.cut.cutType !== 'non_collar_contour'}
-                <label class="field" title="Wire-diameter compensation. punch/die are operator-intent and derive c_left/c_right from chain direction. left/right pass through verbatim — useful when your controller UI uses left/right vocabulary.">
+                <label class="field" title="Wire-diameter compensation. punch/die are operator-intent and derive c_left/c_right from chain direction. left/right pass through verbatim — useful when your controller UI uses left/right vocabulary. 'none' is not supported by the controller (JESCRIPT.SBH maps c_open to c_left — use an explicit side).">
                   <span class="lbl">compensation</span>
                   <select bind:value={t.cut.comp}>
-                    <option value="none">none</option>
+                    {#if t.cut.comp === 'none'}
+                      <!-- Legacy value from an old project: show it but mark as invalid so the operator
+                           knows to fix it before export.  The validator will block export with 'none'. -->
+                      <option value="none" disabled>(legacy) none — not supported, choose a side</option>
+                    {/if}
                     <option value="punch">punch (intent)</option>
                     <option value="die">die (intent)</option>
                     <option value="left">left (explicit)</option>

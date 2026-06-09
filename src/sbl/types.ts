@@ -180,6 +180,14 @@ export function stringToParams(s: string): QualityParams {
   };
 }
 
+/**
+ * Maximum number of cut passes the SBL cycle supports.
+ * Range from CutSetup docs: 1–4. The controller's multi-pass SORTOF
+ * scheme only defines pocketing1 / pocketing2 (2 states), so 4 is the
+ * practical upper bound beyond which no additional benefit is gained.
+ */
+export const MAX_PASSES = 4;
+
 export const DEFAULT_PIECE: PieceSetup = {
   partName: 'PART',
   height: 10.0,

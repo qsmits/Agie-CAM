@@ -1,5 +1,5 @@
 import { pieceStore } from '../stores/piece.svelte';
-import { toolpathsStore, type Toolpath } from '../stores/toolpaths.svelte';
+import { toolpathsStore, type Toolpath, seedNextId } from '../stores/toolpaths.svelte';
 import { layersStore } from '../stores/layers.svelte';
 import { documentStore } from '../stores/document.svelte';
 import { DEFAULT_CUT, DEFAULT_PIECE, stringToParams, type PieceSetup } from '../sbl/types';
@@ -63,19 +63,59 @@ export function serializeProject(
   return base;
 }
 
-/** Apply a project blob to the live stores.  Returns true on success.
- *  Caller is responsible for loading the underlying DXF first when the
- *  project is a hash-only v1 sidecar — `applyProject` does NOT touch the
- *  document store. */
-export function applyProject(p: SerializedProject): boolean {
-  if (p.version !== 1 && p.version !== 2) return false;
-  // Merge piece over defaults so older projects that lack newer fields
-  // (safeZ / retractZ) inherit sensible defaults instead of undefined.
-  pieceStore.setup = { ...DEFAULT_PIECE, ...p.piece };
-  toolpathsStore.tolerance = p.tolerance;
+/**
+ * Result of applyProject.
+ * warnings: safety-relevant fields that were defaulted during migration
+ * (shown to the user so they can verify the values are appropriate).
+ */
+export type ApplyProjectResult =
+  | { ok: true; warnings: string[] }
+  | { ok: false; errors: string[] };
+
+/** Apply a project blob to the live stores atomically.
+ *
+ * Validates the blob shape BEFORE mutating any store.  If validation fails,
+ * returns errors without partial mutation.
+ *
+ * Returns warnings for any safety-relevant fields (safeZ / retractZ / profile)
+ * that were absent from the project and were defaulted.  The caller should
+ * surface these to the user.
+ *
+ * Also re-seeds the toolpath nextId counter past the maximum loaded id to
+ * prevent id collisions between loaded and newly created toolpaths.
+ *
+ * Caller is responsible for loading the underlying DXF first when the project
+ * is a hash-only v1 sidecar — applyProject does NOT touch the document store.
+ */
+export function applyProject(p: SerializedProject): ApplyProjectResult {
+  if (p.version !== 1 && p.version !== 2) {
+    return { ok: false, errors: [`unsupported project version: ${(p as { version?: unknown }).version}`] };
+  }
+
+  // --- Validate blob shape before touching any store ---
+  const errors: string[] = [];
+
+  if (!p.piece || typeof p.piece !== 'object') {
+    errors.push('project blob is missing "piece" field');
+  }
+  if (!Array.isArray(p.toolpaths)) {
+    errors.push('project blob "toolpaths" must be an array');
+  }
+
+  // Tolerance: must be positive finite (same bounds as loadTolerance).
+  if (p.tolerance !== undefined) {
+    const t = Number(p.tolerance);
+    if (!Number.isFinite(t) || t <= 0) {
+      errors.push(`project tolerance ${p.tolerance} is invalid — must be a positive finite number`);
+    }
+  }
+
+  if (errors.length > 0) return { ok: false, errors };
+
+  // --- Migrate toolpaths (on a clone so mutation can't partially apply) ---
   const cloned = structuredClone(p.toolpaths) as Toolpath[];
-  // Backward compat: older projects stored quality.params as a raw
-  // comma-separated string.  Upgrade in-place to the structured form.
+  const migrationWarnings: string[] = [];
+
   for (const tp of cloned) {
     const q = tp.cut?.quality as { name: string; params: unknown } | undefined;
     if (q && typeof q.params === 'string') {
@@ -92,10 +132,55 @@ export function applyProject(p: SerializedProject): boolean {
     if (tp.cut?.entry === undefined) tp.cut.entry = { ...DEFAULT_CUT.entry };
     if (tp.cut?.exit === undefined) tp.cut.exit = { ...DEFAULT_CUT.exit };
   }
+
+  // --- Check for safety-relevant fields defaulted during piece migration ---
+  const rawPiece = p.piece as Partial<typeof DEFAULT_PIECE>;
+  if (rawPiece.safeZ === undefined || rawPiece.safeZ === null) {
+    migrationWarnings.push(
+      `safeZ was not set in this project — defaulted to ${DEFAULT_PIECE.safeZ} mm. ` +
+      'Verify the upper-guide clearance is correct for your workpiece.',
+    );
+  }
+  if (rawPiece.retractZ === undefined || rawPiece.retractZ === null) {
+    migrationWarnings.push(
+      `retractZ was not set in this project — defaulted to ${DEFAULT_PIECE.retractZ} mm. ` +
+      'Verify the retract height clears your fixtures (vise jaws, clamps).',
+    );
+  }
+  if (rawPiece.profile === undefined || rawPiece.profile === null) {
+    migrationWarnings.push(
+      `post-processor profile was not set — defaulted to '${DEFAULT_PIECE.profile}'. ` +
+      'Verify this profile matches your machine.',
+    );
+  }
+
+  // --- All validation passed: apply atomically ---
+
+  // Merge piece over defaults so older projects that lack newer fields
+  // (safeZ / retractZ) inherit sensible defaults instead of undefined.
+  pieceStore.setup = { ...DEFAULT_PIECE, ...p.piece };
+
+  // Tolerance: validated above; apply with the same positive-finite guard.
+  const newTolerance = Number(p.tolerance);
+  toolpathsStore.tolerance = Number.isFinite(newTolerance) && newTolerance > 0
+    ? newTolerance
+    : toolpathsStore.tolerance;
+
   toolpathsStore.toolpaths = cloned;
-  toolpathsStore.activeId = toolpathsStore.toolpaths[0]?.id ?? null;
+  toolpathsStore.activeId = cloned[0]?.id ?? null;
+
+  // Re-seed nextId counter past the highest loaded toolpath id, so new
+  // toolpaths don't collide with existing ones.
+  // Format: "tp<number>" — extract the numeric suffix and seed past it.
+  const maxLoaded = cloned.reduce((max, tp) => {
+    const m = tp.id.match(/^tp(\d+)$/);
+    return m ? Math.max(max, parseInt(m[1], 10)) : max;
+  }, 0);
+  if (maxLoaded > 0) seedNextId(maxLoaded + 1);
+
   layersStore.hidden = new Set(p.hiddenLayers ?? []);
-  return true;
+
+  return { ok: true, warnings: migrationWarnings };
 }
 
 /** Persist the current state to localStorage under the DXF's hash.
@@ -200,18 +285,28 @@ export function loadProjectFromText(
   }
 
   const applied = applyProject(parsed);
-  if (!applied) return { ok: false, error: 'Failed to apply project (internal error).' };
-  return warning ? { ok: true, warning } : { ok: true };
+  if (!applied.ok) {
+    return { ok: false, error: `Failed to apply project: ${applied.errors.join('; ')}` };
+  }
+  // Surface migration warnings alongside the load warning.
+  const allWarnings = [
+    ...(warning ? [warning] : []),
+    ...applied.warnings,
+  ];
+  return allWarnings.length > 0 ? { ok: true, warning: allWarnings.join('\n') } : { ok: true };
 }
 
 /** Apply just the settings half of a parsed project — used after the
- *  caller has loaded the bundled DXF for a v2 file. */
-export function applyProjectFromText(text: string): boolean {
+ *  caller has loaded the bundled DXF for a v2 file.
+ *  Returns migration warnings so the caller can surface them to the user. */
+export function applyProjectFromText(text: string): { ok: boolean; warnings?: string[] } {
   try {
     const parsed = JSON.parse(text) as SerializedProject;
-    if (parsed.version !== 1 && parsed.version !== 2) return false;
-    return applyProject(parsed);
+    if (parsed.version !== 1 && parsed.version !== 2) return { ok: false };
+    const result = applyProject(parsed);
+    if (!result.ok) return { ok: false };
+    return { ok: true, warnings: result.warnings };
   } catch {
-    return false;
+    return { ok: false };
   }
 }

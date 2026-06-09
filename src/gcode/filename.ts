@@ -187,11 +187,18 @@ export function allocateFilenames(
 }
 
 /**
+ * Maximum number of suffix variants tried per stem during collision resolution.
+ * 99 variants (stem1…stem99) fit in one FAT16 8.3 directory without wrapping,
+ * which bounds the loop and avoids an unbounded search in degenerate cases.
+ */
+export const MAX_SUFFIX_VARIANTS = 99;
+
+/**
  * Generate suffix-based stem variants in order:
  *   stem1, stem2, ..., stem99 (truncating the base to fit the suffix within maxStemLen).
  */
 function* generateSuffixedStems(base: string, maxStemLen: number): Generator<string> {
-  for (let suffix = 1; suffix <= 99; suffix++) {
+  for (let suffix = 1; suffix <= MAX_SUFFIX_VARIANTS; suffix++) {
     const suffixStr = String(suffix);
     const truncated = base.slice(0, maxStemLen - suffixStr.length);
     yield truncated + suffixStr;

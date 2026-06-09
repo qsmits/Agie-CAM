@@ -33,6 +33,15 @@ export type Toolpath = {
 let nextId = 1;
 const newId = () => `tp${nextId++}`;
 
+/**
+ * Advance the nextId counter to at least `minNext`, so that new toolpaths
+ * created after loading a project don't collide with loaded ids.
+ * Called by applyProject after loading serialized toolpaths.
+ */
+export function seedNextId(minNext: number): void {
+  if (minNext > nextId) nextId = minNext;
+}
+
 class ToolpathsStore {
   toolpaths = $state<Toolpath[]>([]);
   activeId = $state<string | null>(null);

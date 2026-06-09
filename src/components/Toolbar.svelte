@@ -54,8 +54,11 @@
       const { filename, text: dxfText } = result.loadedDxf;
       await loadDxfFromText(filename, dxfText);
       const applied = applyProjectFromText(text);
-      message = applied
-        ? `Loaded ${f.name} (bundled ${filename}).`
+      const warningText = applied.warnings?.length
+        ? ` — Note: ${applied.warnings.join('; ')}`
+        : '';
+      message = applied.ok
+        ? `Loaded ${f.name} (bundled ${filename}).${warningText}`
         : `Loaded DXF from ${f.name}, but couldn't apply settings.`;
       (e.currentTarget as HTMLInputElement).value = '';
       return;
@@ -155,7 +158,6 @@
 <style>
   .toolbar { display: flex; align-items: center; gap: 1rem; padding: 0.5rem 1rem;
              border-bottom: 1px solid #ddd; background: #f8f8f8; flex-wrap: wrap; }
-  .toolbar input[type=number] { width: 5rem; }
   .filename { font-variant-numeric: tabular-nums; color: #555; }
   .msg { color: #444; font-size: 0.9rem; flex: 1; min-width: 200px; }
   .file {
@@ -169,7 +171,6 @@
   }
   .file:hover { background: #3a5fbc; }
   .file input { display: none; }
-  .tol input { padding: 0.1rem 0.25rem; }
   button { padding: 0.35rem 0.75rem; font-size: 0.95rem; cursor: pointer; }
   button:disabled { cursor: not-allowed; opacity: 0.5; }
   .help { width: 1.8rem; padding: 0.2rem; border-radius: 50%; font-weight: 600; color: #4a6fcc; border: 1px solid #4a6fcc; background: white; }

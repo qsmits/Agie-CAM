@@ -180,8 +180,8 @@ describe('buildFiles — 8.3 filename enforcement (I2)', () => {
 
   it('ISO stems are ≤8 chars and match [A-Z0-9_]+', () => {
     const toolpaths = [
-      makeOpenToolpath({ id: 'tp1', name: 'outer' }),
-      makeOpenToolpath({ id: 'tp2', name: 'pocket', cut: { ...DEFAULT_CUT, cutType: 'open_contour', comp: 'left', pierceDiameter: 1.0, passes: 2 } }),
+      makeOpenToolpath({ id: 'tp1', name: 'outer', entityIds: ['seg1'] }),
+      makeOpenToolpath({ id: 'tp2', name: 'pocket', entityIds: ['seg2'], cut: { ...DEFAULT_CUT, cutType: 'open_contour', comp: 'left', pierceDiameter: 1.0, passes: 2 } }),
     ];
     const ctx: BuildFilesContext = {
       doc: makeDoc('my-part.dxf'),

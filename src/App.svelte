@@ -428,20 +428,37 @@
   }
 
   // Auto-save every change to localStorage, keyed by the DXF's content hash.
+  //
+  // Restructured so the effect reads the FULL snapshot synchronously — any
+  // field read inside the effect is tracked by Svelte as a dependency.
+  // Previously safeZ, retractZ, profile, and nested cut edits were missing,
+  // so editing only retractZ never triggered a save and a stale lower value
+  // could be restored on next load.
   $effect(() => {
     const doc = documentStore.doc;
     const hash = documentStore.hash;
     if (!doc || !hash) return;
-    // Read these so Svelte tracks them as dependencies.
+
+    // Read ALL piece fields so Svelte tracks each as a dependency.
     void pieceStore.setup.partName;
     void pieceStore.setup.height;
     void pieceStore.setup.material;
     void pieceStore.setup.thread;
     void pieceStore.setup.posX;
     void pieceStore.setup.posY;
+    void pieceStore.setup.safeZ;
+    void pieceStore.setup.retractZ;
+    void pieceStore.setup.profile;
+
+    // Read tolerance and layers.
     void toolpathsStore.tolerance;
-    void toolpathsStore.toolpaths;
     void layersStore.hidden;
+
+    // Read toolpaths array and all nested cut fields so edits inside
+    // expanded cut sections are tracked.  JSON.stringify walks the full
+    // snapshot, which is exactly what serializeProject serializes.
+    void JSON.stringify($state.snapshot(toolpathsStore.toolpaths));
+
     // Use a microtask to debounce simultaneous writes from cascading effects.
     queueMicrotask(() => autoSave(doc.filename, hash));
   });
