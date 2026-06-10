@@ -238,8 +238,8 @@ describe('splitStepAt — LWPOLYLINE with bulge segment', () => {
     expect(a.entity.type).toBe('LWPOLYLINE');
     expect(b.entity.type).toBe('LWPOLYLINE');
     if (a.entity.type !== 'LWPOLYLINE' || b.entity.type !== 'LWPOLYLINE') return;
-    // The split point is the midpoint of the arc arc-length — for a CCW semicircle
-    // centered at (1,0) with r=1, the top is at (1,1).
+    // The split point is the midpoint of the arc arc-length — at (1,−1): the
+    // arc bows downward (sagitta points away from the center at (1,0)).
     const aLastVert = a.entity.vertices[a.entity.vertices.length - 1];
     const bFirstVert = b.entity.vertices[0];
     expect(dist(aLastVert, bFirstVert)).toBeCloseTo(0, 5);
