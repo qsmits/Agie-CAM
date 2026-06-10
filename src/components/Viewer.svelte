@@ -190,12 +190,14 @@
   function onKeyDown(e: KeyboardEvent) {
     if (e.code === 'Space') space = true;
     if (e.code === 'Escape' && startDragging) {
-      // Cancel start-dot drag without committing.
+      // Cancel start-dot drag without committing. Also clear pan state —
+      // if a wedged gesture left `dragging` set, Esc must fully release.
       startDragging = false;
       startDragOverlayId = null;
       startDragCandidates = [];
       startSnapActive = false;
       startLivePos = null;
+      dragging = false;
     }
   }
   function onKeyUp(e: KeyboardEvent)   { if (e.code === 'Space') space = false; }
@@ -319,6 +321,19 @@
     dragging = false;
   }
   function onPointerLeave() { cursorWorld = null; }
+
+  // Window-level fallback for drag gestures. Svelte 5 delegates element-level
+  // pointer events through the app root; with an active pointer capture the
+  // delegated pointerup may never dispatch, wedging the drag (dot stuck to
+  // cursor, pan stuck after Esc). Real window listeners always receive
+  // pointerup. Gated to active drags; both handlers are idempotent, so the
+  // occasional double-fire alongside the svg-element handlers is harmless.
+  function onWindowPointerMove(e: PointerEvent) {
+    if (startDragging || pierceDragging || dragging) onPointerMove(e);
+  }
+  function onWindowPointerUp() {
+    if (startDragging || pierceDragging || dragging) onPointerUp();
+  }
 
   const tx = (x: number) => panX + scale * x;
   const ty = (y: number) => panY - scale * y;
@@ -452,7 +467,7 @@
   }
 </script>
 
-<svelte:window onkeydown={onKeyDown} onkeyup={onKeyUp} />
+<svelte:window onkeydown={onKeyDown} onkeyup={onKeyUp} onpointermove={onWindowPointerMove} onpointerup={onWindowPointerUp} />
 
 <div class="viewer-frame" bind:clientWidth={viewW} bind:clientHeight={viewH}>
 <div class="hud">
