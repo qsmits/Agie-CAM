@@ -105,7 +105,12 @@
 
   async function onExport() {
     const r = await exportToolpaths();
-    if (r.kind === 'success') message = `Exported ${r.count} file(s).`;
+    if (r.kind === 'success') {
+      const warnText = r.warnings?.length
+        ? ` — Warning: ${r.warnings.map((w) => `${w.toolpath}: ${w.reason}`).join('; ')}`
+        : '';
+      message = `Exported ${r.count} file(s).${warnText}`;
+    }
     else if (r.kind === 'no-toolpaths') message = 'No toolpaths selected.';
     else message = 'Cannot export: ' + r.errors.map((e) => `${e.toolpath}: ${e.reason}`).join('; ');
   }

@@ -6,7 +6,7 @@ import { emitSbl } from '../sbl/emit';
 import { emitMpf, emitNcl, emitSbr } from '../sbl/bundle';
 import { generatePierceSheet, type PierceEntry } from './pierce-sheet';
 import type { SblJob, PieceSetup } from '../sbl/types';
-import { validatePieceSetup, validateToolpathExport, validateCrossToolpaths, type ExportValidationError } from './export-validation';
+import { validatePieceSetup, validateToolpathExport, validateCrossToolpaths, validateToolpathStartOverride, type ExportValidationError, type ExportValidationWarning } from './export-validation';
 import type { Toolpath } from '../stores/toolpaths.svelte';
 import { toolpathsStore } from '../stores/toolpaths.svelte';
 import { documentStore } from '../stores/document.svelte';
@@ -17,7 +17,7 @@ import type { DxfDocument } from '../dxf/types';
 import { resolvePiercePoint } from '../chain/pierce';
 
 export type ExportResult =
-  | { kind: 'success'; count: number }
+  | { kind: 'success'; count: number; warnings?: ExportValidationWarning[] }
   | { kind: 'no-toolpaths' }
   | { kind: 'invalid'; errors: ExportValidationError[] };
 
@@ -55,6 +55,7 @@ export function buildFiles(
     ...validatePieceSetup(piece),
     ...validateCrossToolpaths(toolpaths, piece),
   ];
+  const warnings: ExportValidationWarning[] = [];
 
   // Allocate per-contour filenames upfront so we can detect collisions early.
   // Model B: standard cycles emit 1 ISO per toolpath; pocketing emits 2 (rough + finish).
@@ -110,6 +111,12 @@ export function buildFiles(
     if (toolpathErrors.length) {
       for (const reason of toolpathErrors) errors.push({ toolpath: t.name || t.id, reason });
       continue;
+    }
+
+    // Stale-override warning: if startOverride is >2mm from the resolved start.
+    if (t.startOverride && (resolved.kind === 'closed' || resolved.kind === 'open')) {
+      const warnMsg = validateToolpathStartOverride(t.startOverride, resolved);
+      if (warnMsg) warnings.push({ toolpath: t.name || t.id, reason: warnMsg });
     }
 
     const moves = emitMoves(resolved.walk, {
@@ -223,6 +230,8 @@ export function buildFiles(
     const sheet = generatePierceSheet(piece, pierceEntries);
     out.set(`${basename}-pierce-holes.txt`, sheet);
   }
+  // Attach non-blocking warnings to the file map.
+  (out as Map<string, string> & { warnings: ExportValidationWarning[] }).warnings = warnings;
   return out;
 }
 
@@ -249,7 +258,9 @@ export async function exportToolpaths(): Promise<ExportResult> {
   // Use the pre-captured filename (not re-read from store after await).
   const base = sanitizeFilenameStem(docFilename.replace(/\.dxf$/i, ''), 'EXPORT');
   downloadBlob(`${base}_bundle.zip`, blob);
-  return { kind: 'success', count: built.size };
+  // Propagate non-blocking warnings from the file-build step.
+  const builtWarnings = (built as Map<string, string> & { warnings?: ExportValidationWarning[] }).warnings;
+  return { kind: 'success', count: built.size, warnings: builtWarnings?.length ? builtWarnings : undefined };
 }
 
 function downloadBlob(filename: string, blob: Blob) {

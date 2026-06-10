@@ -19,6 +19,23 @@ import {
 
 export type ExportValidationError = { toolpath: string; reason: string };
 
+export type ExportValidationWarning = { toolpath: string; reason: string };
+
+/**
+ * Check whether a stored startOverride is more than 2 mm from the resolved
+ * chain start. Returns a warning string if stale, null otherwise.
+ * Called by buildFiles per-toolpath after resolving.
+ */
+export function validateToolpathStartOverride(
+  startOverride: import('../dxf/types').Point | null,
+  resolved: import('../chain/resolve').ResolvedClosed | import('../chain/resolve').ResolvedOpen,
+): string | null {
+  if (!startOverride) return null;
+  const d = distance(startOverride, resolved.startPoint);
+  if (d <= 2.0) return null;
+  return `start override is far from the contour — re-place it (start is ${d.toFixed(1)} mm from the projected position)`;
+}
+
 /**
  * CNC.CFG AXIS MOTX/MOTY: 350/250 = TOTAL axis stroke in mm
  * (the Classic 2 S is marketed as 350×250×250 travel; corpus part 02248881 spans ~347 mm,
