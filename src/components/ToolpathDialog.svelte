@@ -67,10 +67,10 @@
             </select>
           </label>
         {:else}
-          <label class="field" title="Non-collar contours always emit c_punch.">
+          <div class="field" title="Non-collar contours always emit c_punch.">
             <span class="lbl">punch/die</span>
             <span class="fixed-value">c_punch (auto)</span>
-          </label>
+          </div>
         {/if}
       </div>
       <div class="row">

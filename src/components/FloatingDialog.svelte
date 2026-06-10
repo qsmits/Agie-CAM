@@ -28,7 +28,7 @@
   let posY = $state(0);
   let initialized = $state(false);
 
-  let dialogEl: HTMLDivElement | null = null;
+  let dialogEl = $state<HTMLDivElement | null>(null);
 
   onMount(() => {
     const saved = uiStore.positionFor(kind);

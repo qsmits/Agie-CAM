@@ -18,7 +18,7 @@
     {#if p.thread}&nbsp;· {p.thread}{/if}
     {#if p.height}&nbsp;· {p.height} mm{/if}
   </span>
-  <button class="edit-btn" title="Edit piece setup">✎</button>
+  <button class="edit-btn" title="Edit piece setup" onclick={(e) => { e.stopPropagation(); uiStore.openPiece(); }}>✎</button>
 </div>
 
 <style>

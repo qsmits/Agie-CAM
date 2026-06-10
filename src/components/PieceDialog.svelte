@@ -1,6 +1,6 @@
 <!--
   PieceDialog.svelte
-  Floating piece-setup dialog. All fields mirror PieceSetup.svelte exactly.
+  Floating piece-setup dialog. All fields mirror the former PieceSetup component (replaced by PieceCard + this dialog).
 -->
 <script lang="ts">
   import FloatingDialog from './FloatingDialog.svelte';
@@ -10,12 +10,12 @@
 
   const PROFILE_ENTRIES = Object.values(PROFILES);
   const MATERIALS: { code: string; label: string; alt?: string }[] = [
-    { code: '0001', label: 'Cold die steel (X155CrVMo121)', alt: 'Kaltarb.st. X155CrVMo121' },
-    { code: '0011', label: 'Copper (electrolytic)' },
-    { code: '0021', label: 'Graphite (<10)' },
-    { code: '0031', label: 'Tungsten carbide 85 WC/15Co' },
-    { code: '0041', label: 'Aluminium' },
-    { code: '0051', label: 'Brass' },
+    { code: '0001', label: 'Cold die steel (X155CrVMo121)', alt: 'Kaltarb.st. X155CrVMo121 · Ac. a froid X155CrVMo121 · Acc.lav.f. X155CrVMo121' },
+    { code: '0011', label: 'Copper (electrolytic)',         alt: 'Elektrolyt-Kupfer · Cu electrol. · Rame Elettrolitico' },
+    { code: '0021', label: 'Graphite (<10)',                alt: 'Graphit <10 · Grafite <10' },
+    { code: '0031', label: 'Tungsten carbide 85 WC/15Co',    alt: 'Hartmetall 85 WC\\15Co · Carb.tungstene 85 WC\\15Co · Carb.tungsteno 85 WC\\15Co' },
+    { code: '0041', label: 'Aluminium',                     alt: 'Aluminum · Alluminio' },
+    { code: '0051', label: 'Brass',                         alt: 'Messing · Laiton · Ottone' },
     { code: '0061', label: 'Sialon' },
     { code: '0071', label: 'PKD' },
   ];

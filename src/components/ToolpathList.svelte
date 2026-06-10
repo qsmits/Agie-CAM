@@ -119,7 +119,10 @@
         {#each passRowLabels(t.cut.cutType, t.cut.passes) as label, pi (pi)}
           <div
             class="pass-row"
+            role="button"
+            tabindex="-1"
             onclick={() => store.activeId = t.id}
+            onkeydown={(e) => { if (e.key === 'Enter') store.activeId = t.id; }}
           >
             <span class="pass-index">{label}</span>
           </div>
