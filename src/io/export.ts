@@ -106,9 +106,7 @@ export function buildFiles(
       const oriPierce = resolvedWalkOrientation(resolved);
       if (oriPierce) piercePointCcw = oriPierce.ccw;
     }
-    const piercePoint = (t.piercePoint !== null && t.piercePoint !== undefined)
-      ? t.piercePoint
-      : resolvePiercePoint(resolved, t.cut, piercePointCcw, t.piercePoint ?? null);
+    const piercePoint = resolvePiercePoint(resolved, t.cut, piercePointCcw, t.piercePoint ?? null);
     const toolpathErrors = validateToolpathExport(t, resolved, piercePoint);
     if (toolpathErrors.length) {
       for (const reason of toolpathErrors) errors.push({ toolpath: t.name || t.id, reason });

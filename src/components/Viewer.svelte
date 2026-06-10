@@ -479,7 +479,7 @@
         x2={tx(e.end.x)}   y2={ty(e.end.y)}
         stroke={colorOf(e.id)} stroke-width="2"
         onclick={(evt: MouseEvent) => onEntityClick?.(e.id, { shift: evt.shiftKey, alt: evt.altKey }, clickWorld(evt))}
-        ondblclick={(evt: MouseEvent) => onEntityDblClick?.(e.id)}
+        ondblclick={() => onEntityDblClick?.(e.id)}
         oncontextmenu={(evt: MouseEvent) => entityContextMenu(evt, e.id)}
         onmouseenter={() => { hoveredEntityId = e.id; }}
         onmouseleave={() => { if (hoveredEntityId === e.id) hoveredEntityId = null; }}
@@ -488,7 +488,7 @@
     {:else if e.type === 'ARC'}
       <path d={arcPath(e)} stroke={colorOf(e.id)} stroke-width="2" fill="none"
             onclick={(evt: MouseEvent) => onEntityClick?.(e.id, { shift: evt.shiftKey, alt: evt.altKey }, clickWorld(evt))}
-            ondblclick={(evt: MouseEvent) => onEntityDblClick?.(e.id)}
+            ondblclick={() => onEntityDblClick?.(e.id)}
         oncontextmenu={(evt: MouseEvent) => entityContextMenu(evt, e.id)}
         onmouseenter={() => { hoveredEntityId = e.id; }}
         onmouseleave={() => { if (hoveredEntityId === e.id) hoveredEntityId = null; }}
@@ -497,7 +497,7 @@
       <circle cx={tx(e.center.x)} cy={ty(e.center.y)} r={scale * e.radius}
               stroke={colorOf(e.id)} stroke-width="2" fill="none"
               onclick={(evt: MouseEvent) => onEntityClick?.(e.id, { shift: evt.shiftKey, alt: evt.altKey }, clickWorld(evt))}
-              ondblclick={(evt: MouseEvent) => onEntityDblClick?.(e.id)}
+              ondblclick={() => onEntityDblClick?.(e.id)}
         oncontextmenu={(evt: MouseEvent) => entityContextMenu(evt, e.id)}
         onmouseenter={() => { hoveredEntityId = e.id; }}
         onmouseleave={() => { if (hoveredEntityId === e.id) hoveredEntityId = null; }}
@@ -505,7 +505,7 @@
     {:else}
       <path d={polylinePath(e)} stroke={colorOf(e.id)} stroke-width="2" fill="none"
             onclick={(evt: MouseEvent) => onEntityClick?.(e.id, { shift: evt.shiftKey, alt: evt.altKey }, clickWorld(evt))}
-            ondblclick={(evt: MouseEvent) => onEntityDblClick?.(e.id)}
+            ondblclick={() => onEntityDblClick?.(e.id)}
         oncontextmenu={(evt: MouseEvent) => entityContextMenu(evt, e.id)}
         onmouseenter={() => { hoveredEntityId = e.id; }}
         onmouseleave={() => { if (hoveredEntityId === e.id) hoveredEntityId = null; }}

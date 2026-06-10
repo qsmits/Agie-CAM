@@ -76,8 +76,8 @@ to dashed. Alternatively, use the "reset to auto" link in the ToolpathDialog.
 
 Press **`?`** (or click the `?` button in the top-right of the toolbar) to
 open the help dialog. It covers keyboard shortcuts, workflow overview, and
-format notes. Press **Esc** to close it (a second Esc closes any open
-floating dialog behind it).
+format notes. **Esc** closes the help dialog first if it is open; otherwise it
+closes the topmost floating dialog; otherwise it cancels a pending snap.
 
 ## A note on MPF / NCL / SBR
 
@@ -205,7 +205,7 @@ src/
   stores/        Reactive state (document, toolpaths, layers, piece)
   io/            Project save/load, export, pierce sheet
 electron/        Electron main + preload
-tests/           Vitest suites (159+ tests covering geometry,
+tests/           Vitest suites (440+ tests covering geometry,
                  emission, parsing, project round-trip)
 ```
 
