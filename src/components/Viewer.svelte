@@ -42,7 +42,7 @@
 
   type ClickModifiers = { shift: boolean; alt: boolean };
 
-  let { doc, toolpathColors = {}, overlays = [], focusTarget = null, activeEntityIds, activeHaloColor, activeToolpathId, onEntityClick, onEntityDelete, onStartPick, onPiercePick, onSelectToolpath, onEntityDblClick, onPierceSet }: {
+  let { doc, toolpathColors = {}, overlays = [], focusTarget = null, activeEntityIds, activeHaloColor, activeToolpathId, onEntityClick, onEntityDelete, onStartPick, onPiercePick, onSelectToolpath, onEntityDblClick, onPierceSet, onStartProject }: {
     doc: DxfDocument;
     toolpathColors?: Record<string, string>;
     /** One overlay per toolpath.  All rendered; the active one carries
@@ -70,6 +70,8 @@
     onPierceSet?: (p: Point | null) => void;
     /** Fired when the active toolpath's start dot is dragged and released. */
     onStartSet?: (p: Point) => void;
+    /** Callback to project a cursor point onto the contour during start-dot drag. */
+    onStartProject?: (p: Point) => Point;
   } = $props();
 
   function screenToWorld(sx: number, sy: number): Point {
@@ -273,7 +275,7 @@
         }
         if (!snapped) {
           startSnapActive = false;
-          startLivePos = cursorW;
+          startLivePos = onStartProject ? onStartProject(cursorW) : cursorW;
         }
       }
       return; // don't pan while start-dragging

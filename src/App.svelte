@@ -16,6 +16,7 @@
   import { resolveCompSide } from './sbl/emit';
   import { resolvedWalkOrientation } from './chain/orientation';
   import { resolvePiercePoint, autoPiercePoint, tangentAtChainStart } from './chain/pierce';
+  import { projectOntoWalk } from './chain/split';
   import { pieceStore } from './stores/piece.svelte';
   import { uiStore } from './stores/ui.svelte';
   import { autoSave } from './io/project';
@@ -275,6 +276,14 @@
     if (active) toolpathsStore.setStartOverride(active.id, p);
   }
 
+  function onStartProject(cursorW: Point): Point {
+    const active = toolpathsStore.active();
+    if (!active) return cursorW;
+    const resolved = toolpathsStore.resolveFull(active);
+    if (resolved.kind !== 'closed') return cursorW;
+    return projectOntoWalk(resolved.walk, cursorW).point;
+  }
+
   function onPiercePick(p: Point) {
     const active = toolpathsStore.active();
     if (!active) return;
@@ -528,6 +537,7 @@
           {onPiercePick}
           {onSelectToolpath}
           {onEntityDblClick}
+          {onStartProject}
         />
         {#if snapSource}
           <div class="snap-hint">
