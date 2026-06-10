@@ -12,13 +12,15 @@
 -->
 <script lang="ts">
   import { onMount } from 'svelte';
+  import type { Snippet } from 'svelte';
   import { uiStore, type DialogKind } from '../stores/ui.svelte';
 
-  let { kind, title, open, onClose }: {
+  let { kind, title, open, onClose, children }: {
     kind: DialogKind;
     title: string;
     open: boolean;
     onClose: () => void;
+    children: Snippet;
   } = $props();
 
   // Position state (screen px). Initialized on mount from store or top-right default.
@@ -45,6 +47,7 @@
   // Clamp to viewport whenever window resizes.
   $effect(() => {
     if (!initialized) return;
+    const k = kind;
     const clamp = () => {
       const W = window.innerWidth;
       const H = window.innerHeight;
@@ -52,7 +55,7 @@
       const dh = dialogEl?.offsetHeight ?? 300;
       posX = Math.max(0, Math.min(W - dw, posX));
       posY = Math.max(0, Math.min(H - dh, posY));
-      uiStore.setPosition(kind, posX, posY);
+      uiStore.setPosition(k, posX, posY);
     };
     window.addEventListener('resize', clamp);
     return () => window.removeEventListener('resize', clamp);
@@ -114,13 +117,12 @@
     <div
       class="dialog-header"
       onpointerdown={onHeaderPointerDown}
-      role="banner"
     >
       <span class="dialog-title">{title}</span>
       <button class="close-btn" onclick={onClose} title="Close (Esc)" aria-label="Close">×</button>
     </div>
     <div class="dialog-body">
-      <slot />
+      {@render children()}
     </div>
   </div>
 {/if}
