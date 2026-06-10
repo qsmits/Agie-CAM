@@ -16,4 +16,4 @@ reference/
 # Ad-hoc test bundles for the machine — operator-staging, not source.
 test-entper/
 .superpowers/
-machine-test/
+/machine-test/
