@@ -229,8 +229,8 @@
             <span class="unit">μm</span>
           </span>
         </label>
-        <label class="field" title="Machining allowance (μm).">
-          <span class="lbl">allowance</span>
+        <label class="field" title="Target dimensional accuracy (μm) — a search key for the controller's technology database, not leftover stock. 1.5 ≈ the machine's best (~2 μm record class); raise it (e.g. 12.5) on rough cuts so faster few-pass records can match.">
+          <span class="lbl">tolerance</span>
           <span class="with-unit">
             <input type="number" step="0.01" min="0" bind:value={t.cut.quality.params.allowance} />
             <span class="unit">μm</span>
