@@ -17,13 +17,19 @@ import { resolveCompSide } from '../sbl/emit';
 
 export function normalize(p: Point): Point {
   const len = Math.hypot(p.x, p.y);
-  return len < 1e-9 ? { x: 0, y: 0 } : { x: p.x / len, y: p.y / len };
+  return len < 1e-9 ? { x: 1, y: 0 } : { x: p.x / len, y: p.y / len };
 }
 
 /**
  * Unit tangent of the cut direction at the very start of a walk step.
  * Handles LINE, ARC, CIRCLE, LWPOLYLINE, POLYLINE.
- * Falls back to { x:1, y:0 } on degenerate / zero-length first entity.
+ *
+ * Returns `{ x:0, y:0 }` as a **sentinel** when the first entity is
+ * zero-length or degenerate (e.g. LINE start === end, ARC/CIRCLE radius < 1e-9,
+ * polyline with fewer than 2 vertices). Callers must check for this sentinel
+ * before using the result as a direction vector.
+ *
+ * For all other cases returns a proper unit vector.
  */
 export function tangentAtChainStart(
   step: { entity: Entity; reversed: boolean },
@@ -32,15 +38,19 @@ export function tangentAtChainStart(
   const e = step.entity;
   if (e.type === 'LINE') {
     const [a, b] = step.reversed ? [e.end, e.start] : [e.start, e.end];
-    return normalize({ x: b.x - a.x, y: b.y - a.y });
+    const dx = b.x - a.x, dy = b.y - a.y;
+    if (Math.hypot(dx, dy) < 1e-9) return { x: 0, y: 0 }; // degenerate sentinel
+    return normalize({ x: dx, y: dy });
   }
   if (e.type === 'ARC') {
+    if ((e.radius ?? 0) < 1e-9) return { x: 0, y: 0 }; // degenerate sentinel
     const ang = step.reversed ? e.endAngle : e.startAngle;
     return step.reversed
       ? { x: Math.sin(ang), y: -Math.cos(ang) }
       : { x: -Math.sin(ang), y: Math.cos(ang) };
   }
   if (e.type === 'CIRCLE') {
+    if ((e.radius ?? 0) < 1e-9) return { x: 0, y: 0 }; // degenerate sentinel
     const ang = circleStartAngle ?? 0;
     return step.reversed
       ? { x: Math.sin(ang), y: -Math.cos(ang) }
@@ -48,8 +58,10 @@ export function tangentAtChainStart(
   }
   if (e.type === 'LWPOLYLINE' || e.type === 'POLYLINE') {
     const vs = step.reversed ? [...e.vertices].reverse() : e.vertices;
-    if (vs.length < 2) return { x: 1, y: 0 };
-    return normalize({ x: vs[1].x - vs[0].x, y: vs[1].y - vs[0].y });
+    if (vs.length < 2) return { x: 0, y: 0 }; // degenerate sentinel
+    const dx = vs[1].x - vs[0].x, dy = vs[1].y - vs[0].y;
+    if (Math.hypot(dx, dy) < 1e-9) return { x: 0, y: 0 }; // degenerate sentinel
+    return normalize({ x: dx, y: dy });
   }
   return { x: 1, y: 0 };
 }
@@ -66,6 +78,11 @@ export function tangentAtChainStart(
  * For explicit 'left'/'right' comp, ccw is ignored:
  *   - 'left'  → n = (-t.y,  t.x)
  *   - 'right' → n = ( t.y, -t.x)
+ *
+ * @constraint `comp='none'` is silently mapped to `'die'` so this function
+ * remains total (never throws). In practice `comp='none'` is rejected by the
+ * export-gate validation before pierce placement is ever reached, so this
+ * mapping is a safety net only and its exact output should not be relied upon.
  */
 export function wasteSideNormal(
   t: Point,
