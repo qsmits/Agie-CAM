@@ -43,8 +43,10 @@
       const idx = uiStore.openDialogs.findIndex((d) => d.key === dialogKey);
       const cascade = Math.max(0, idx) * 24;
       const W = window.innerWidth;
-      posX = W - 380 - 16 - cascade;   // 380px dialog width, 16px margin
-      posY = 60 + cascade;              // below toolbar
+      const H = window.innerHeight;
+      // Clamp so a long cascade can't walk the dialog off-screen.
+      posX = Math.max(16, W - 380 - 16 - cascade);
+      posY = Math.min(H - 120, 60 + cascade);
     }
     initialized = true;
   });

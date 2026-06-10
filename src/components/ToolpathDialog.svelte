@@ -20,6 +20,10 @@
   let dialogKey = $derived(`tp:${toolpathId}`);
   let t = $derived(store.toolpaths.find((x) => x.id === toolpathId) ?? null);
 
+  // Deleting the toolpath must also drop the dialog's entry in the ui store,
+  // or a hidden "zombie" ref keeps eating Esc presses and z-index slots.
+  $effect(() => { if (!t) uiStore.close(dialogKey); });
+
   /** The auto pierce position for the current toolpath (used in 'reset to auto' hint). */
   let autoPierceDisplay = $derived.by(() => {
     if (!t) return null;
