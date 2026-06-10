@@ -41,7 +41,7 @@
     issuePoint?: Point;
     snapSource?: Point;
     offsetSegs?: OffsetSegment[];
-    pierce?: { point: Point; diameter: number; isOffContour: boolean; autoPoint?: Point | null; isManual: boolean };
+    pierce?: { point: Point; diameter: number; autoPoint?: Point | null; isManual: boolean };
     leadIn?: {
       from: Point; to: Point;
       mode: 'perpendicular' | 'tangent' | 'library';
@@ -153,7 +153,6 @@
       const pierce = {
         point: resolvedPierce,
         diameter: t.cut.pierceDiameter,
-        isOffContour: isManual,
         autoPoint: autoPierce,  // always set; ghost shown only when isManual
         isManual,
       };

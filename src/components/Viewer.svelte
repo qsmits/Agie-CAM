@@ -24,7 +24,7 @@
     issuePoint?: Point;         // rendered as a red X when set
     snapSource?: Point;         // rendered as a yellow ring when set
     offsetSegs?: OffsetSeg[];   // dashed wire-cut preview path
-    pierce?: { point: Point; diameter: number; isOffContour: boolean; autoPoint?: Point | null; isManual: boolean };
+    pierce?: { point: Point; diameter: number; autoPoint?: Point | null; isManual: boolean };
     /** Lead-in approximation from pierce to chain start.  When `mode` is
      *  'tangent' AND `tangent` (unit direction at chain start) is supplied,
      *  we render an arc that arrives at `to` along `tangent`.  Otherwise a
@@ -699,7 +699,7 @@
         fill="none"
         stroke={overlay.color}
         stroke-width={isActive ? 2.5 : 2}
-        stroke-dasharray={overlay.pierce.isOffContour ? '' : '3 2'}
+        stroke-dasharray={overlay.pierce.isManual ? '' : '3 2'}
         style:cursor={isActive ? 'crosshair' : 'default'}
         pointer-events={isActive ? 'auto' : 'none'}
         onpointerdown={isActive ? (e) => startPierceDrag(e, overlay) : undefined}

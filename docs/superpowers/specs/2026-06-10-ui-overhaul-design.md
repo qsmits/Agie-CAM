@@ -1,7 +1,7 @@
 # UI Overhaul v0.2 — Design Spec
 
 Date: 2026-06-10
-Status: approved by user (brainstorm session, all sections approved)
+Status: implemented on branch ui-overhaul (T1–T7)
 Out of scope: simulate/playback mode (separate future brainstorm), per-pass settings, full UI-store rebuild.
 
 ## Goals

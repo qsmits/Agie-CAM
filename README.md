@@ -37,6 +37,48 @@ Licensed under the [MIT License](LICENSE).
 - Saves work as a single-file `.agp` project (DXF bundled inside) so you can
   hand the project file to someone else with no path-resolution drama.
 
+## Usage
+
+### Layout
+
+The UI is split into a narrow **sidebar** on the left and a full-height
+**canvas** on the right.
+
+- **Sidebar — execution order list.** Shows a compact `PieceCard` (name ·
+  material · wire · height) at the top, then a layer toggle list, then the
+  toolpath execution-order list. Each toolpath row shows a color chip, name,
+  cut type, an ✎ edit button, and reorder / delete controls. Multi-pass
+  toolpaths show indented child rows (`1 · rough`, `2 · finish`, …) beneath
+  the parent row.
+- **Settings in floating dialogs.** Double-click a toolpath row (or the ✎
+  button) to open a floating **ToolpathDialog** over the canvas. Click the
+  `PieceCard` to open the floating **PieceDialog**. Only one dialog is open
+  at a time — opening a second one closes the first. Dialogs can be dragged
+  anywhere over the canvas.
+- **Canvas** — pan (middle-mouse or scroll), zoom (wheel). Entity click
+  activates the toolpath it belongs to; double-click opens the ToolpathDialog
+  for it. Alt+click snaps endpoints together.
+
+### Pierce hole placement
+
+Pierce holes are **auto-placed** on the waste side of the contour from the
+lead-in settings. The auto position is shown as a dashed circle; no manual
+action is required for typical use.
+
+To **override**: drag the pierce circle to any position. The circle becomes
+solid and the ToolpathDialog Start hole section shows the manual coordinates.
+
+To **reset to auto**: drag near the auto ghost (the ghost reappears while
+dragging) and release — the pierce snaps back to auto and the circle reverts
+to dashed. Alternatively, use the "reset to auto" link in the ToolpathDialog.
+
+### Help
+
+Press **`?`** (or click the `?` button in the top-right of the toolbar) to
+open the help dialog. It covers keyboard shortcuts, workflow overview, and
+format notes. Press **Esc** to close it (a second Esc closes any open
+floating dialog behind it).
+
 ## A note on MPF / NCL / SBR
 
 The corpus-verified deliverable is the **SBL + ISO pair** — these are the
