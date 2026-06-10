@@ -903,17 +903,22 @@ describe('ID_DIAMETER / ID_SEPCUT minimal-decimal format (T15, Issue 6)', () => 
 
 describe('paramsToString', () => {
   it('emits the known preset wire formats exactly', () => {
-    expect(paramsToString(QUALITY_PRESETS.QN1)).toBe('0.04,1.50,1.00,F,F,F');
-    expect(paramsToString(QUALITY_PRESETS.Contour)).toBe('0.04,1.50,1.00,F,F,F');
-    expect(paramsToString(QUALITY_PRESETS.Ra07)).toBe('0.70,12.50,5.00,F,F,F');
+    expect(paramsToString(QUALITY_PRESETS['Fine Ra0.30'])).toBe('0.30,1.50,1.00,F,F,F');
+    expect(paramsToString(QUALITY_PRESETS['Finish Ra0.50'])).toBe('0.50,1.50,1.00,F,F,F');
+    expect(paramsToString(QUALITY_PRESETS['Semi Ra0.70'])).toBe('0.70,12.50,5.00,F,F,F');
+    expect(paramsToString(QUALITY_PRESETS['Rough Ra1.80'])).toBe('1.80,1.50,1.00,F,F,F');
+    expect(paramsToString(QUALITY_PRESETS['Rough 1-pass Ra2.30'])).toBe('2.30,1.50,1.00,F,F,F');
+    expect(paramsToString(QUALITY_PRESETS['Rough 1-pass Ra2.50'])).toBe('2.50,1.50,1.00,F,F,F');
   });
 });
 
 describe('stringToParams', () => {
   it('round-trips each known preset', () => {
-    for (const name of ['QN1', 'Contour', 'Ra07'] as const) {
+    for (const name of Object.keys(QUALITY_PRESETS)) {
       const p = QUALITY_PRESETS[name];
-      expect(stringToParams(paramsToString(p))).toEqual(p);
+      // hint is not a QualityParams field; strip it before comparing
+      const { hint: _hint, ...params } = p as { hint?: string } & typeof p;
+      expect(stringToParams(paramsToString(params))).toEqual(params);
     }
   });
 
@@ -926,5 +931,26 @@ describe('stringToParams', () => {
       flagB: false,
       flagC: false,
     });
+  });
+});
+
+describe('QUALITY_PRESETS DB coverage (machine-true)', () => {
+  const DB_SUPPORTED_ROUGHNESS = new Set([0.30, 0.35, 0.50, 0.70, 1.80, 2.30, 2.50]);
+
+  it('every preset has roughness in the AGIEDB-supported set for est+bca25/est+ccd25', () => {
+    for (const [name, preset] of Object.entries(QUALITY_PRESETS)) {
+      expect(
+        DB_SUPPORTED_ROUGHNESS.has(preset.roughness),
+        `preset "${name}" roughness ${preset.roughness} is not in DB-supported set`
+      ).toBe(true);
+    }
+  });
+
+  it('every preset uses F flags (corpus-safe values)', () => {
+    for (const [name, preset] of Object.entries(QUALITY_PRESETS)) {
+      expect(preset.flagA, `preset "${name}" flagA should be false`).toBe(false);
+      expect(preset.flagB, `preset "${name}" flagB should be false`).toBe(false);
+      expect(preset.flagC, `preset "${name}" flagC should be false`).toBe(false);
+    }
   });
 });

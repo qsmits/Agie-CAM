@@ -204,7 +204,7 @@ export const DEFAULT_CUT: CutSetup = {
   cutType: 'open_contour',
   comp: 'none',
   pierceDiameter: 1.0,
-  quality: { name: 'QN1', params: { ...DEFAULT_QUALITY_PARAMS } },
+  quality: { name: 'Finish Ra0.50', params: { roughness: 0.50, allowance: 1.50, sequencing: 1.00, flagA: false, flagB: false, flagC: false } },
   sepCut: 0,
   passes: 1,
   entry: { mode: 'perpendicular', leadLength: 3.0 },
@@ -218,11 +218,67 @@ export const ENTRY_MODE_SBL: Record<EntryMode, string> = {
   tangent:       'c_enttan',
 };
 
-/** Common quality presets seen in sample SBLs from the OS/2 dump. */
-export const QUALITY_PRESETS: Record<string, QualityParams> = {
-  QN1:     { roughness: 0.04, allowance: 1.5,  sequencing: 1.0, flagA: false, flagB: false, flagC: false },
-  Contour: { roughness: 0.04, allowance: 1.5,  sequencing: 1.0, flagA: false, flagB: false, flagC: false },
-  Ra07:    { roughness: 0.70, allowance: 12.5, sequencing: 5.0, flagA: false, flagB: false, flagC: false },
+/**
+ * A single entry in QUALITY_PRESETS: the structured parameters plus an
+ * optional operator-facing tooltip hint.
+ */
+export type QualityPreset = QualityParams & {
+  /** One-line tooltip shown as the <option title> in ToolpathDialog. */
+  hint?: string;
+};
+
+/**
+ * Machine-true quality presets derived from AGIEDB est+bca25/est+ccd25 coverage.
+ * Every roughness value is present in the tech catalog for at least one of the
+ * owner's wires (Berco Cut 0.25 "bca25", Cobra Cut D 0.25 "ccd25").
+ * Values outside this set cause a controller tech-alert or rounding.
+ *
+ * Source: docs/reverse-engineering/quality-params.md
+ * Wire coverage: est+bca25 and est+ccd25 columns of the AGIEDB (2,972 records).
+ */
+export const QUALITY_PRESETS: Record<string, QualityPreset> = {
+  // Ra0.30 — DB attested: estbca25nnn*c030* (heights 15–80mm), estccd25nnn*c030* (40–80mm)
+  'Fine Ra0.30': {
+    roughness: 0.30, allowance: 1.50, sequencing: 1.00,
+    flagA: false, flagB: false, flagC: false,
+    hint: '4 passes · heights 15–80mm (Berco) / 40–80mm (CCD)',
+  },
+  // Ra0.35 — DB attested: estbca25nnn*c035* (20–80mm); no ccd25 record at Ra0.35
+  'Fine+ Ra0.35': {
+    roughness: 0.35, allowance: 1.50, sequencing: 1.00,
+    flagA: false, flagB: false, flagC: false,
+    hint: '5 passes · 20–80mm · Berco Cut only',
+  },
+  // Ra0.50 — DB attested: estbca25nnn*c050* (30–80mm), estccd25nnn*c050* (80mm only)
+  'Finish Ra0.50': {
+    roughness: 0.50, allowance: 1.50, sequencing: 1.00,
+    flagA: false, flagB: false, flagC: false,
+    hint: '3–4 passes · 30–80mm (Berco) / 80mm (CCD)',
+  },
+  // Ra0.70 — DB attested: estbca25nnn080c070030 and ccd25 equivalent; corpus Ra07 values
+  'Semi Ra0.70': {
+    roughness: 0.70, allowance: 12.50, sequencing: 5.00,
+    flagA: false, flagB: false, flagC: false,
+    hint: '3 passes · 80mm · corpus-attested Ra07 values',
+  },
+  // Ra1.80 — DB attested: estbca25nnn*c180* (100–200mm), estccd25nnn*c180* (120mm)
+  'Rough Ra1.80': {
+    roughness: 1.80, allowance: 1.50, sequencing: 1.00,
+    flagA: false, flagB: false, flagC: false,
+    hint: '1–2 passes · 100–200mm (Berco) / 120mm (CCD)',
+  },
+  // Ra2.30 — DB attested: estbca25nnn*c230* (300–400mm); no ccd25 record at Ra2.30
+  'Rough 1-pass Ra2.30': {
+    roughness: 2.30, allowance: 1.50, sequencing: 1.00,
+    flagA: false, flagB: false, flagC: false,
+    hint: 'single pass · 300–400mm · Berco Cut only',
+  },
+  // Ra2.50 — DB attested: estccd25nnn*c250* (300–400mm); no bca25 record at Ra2.50
+  'Rough 1-pass Ra2.50': {
+    roughness: 2.50, allowance: 1.50, sequencing: 1.00,
+    flagA: false, flagB: false, flagC: false,
+    hint: 'single pass · 300–400mm · Cobra Cut D only',
+  },
 };
 
 /** One toolpath's worth of input to the SBL emitter. */

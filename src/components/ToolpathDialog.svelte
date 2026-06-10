@@ -217,7 +217,7 @@
             <option value="" disabled>(custom: {t.cut.quality.name})</option>
           {/if}
           {#each PRESET_NAMES as n (n)}
-            <option value={n}>{n}</option>
+            <option value={n} title={QUALITY_PRESETS[n].hint ?? ''}>{n}</option>
           {/each}
         </select>
       </label>
