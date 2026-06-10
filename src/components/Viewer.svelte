@@ -38,7 +38,7 @@
 
   type ClickModifiers = { shift: boolean; alt: boolean };
 
-  let { doc, toolpathColors = {}, overlays = [], focusTarget = null, onEntityClick, onEntityDelete, onStartPick, onPiercePick, onSelectToolpath }: {
+  let { doc, toolpathColors = {}, overlays = [], focusTarget = null, onEntityClick, onEntityDelete, onStartPick, onPiercePick, onSelectToolpath, onEntityDblClick }: {
     doc: DxfDocument;
     toolpathColors?: Record<string, string>;
     /** One overlay per toolpath.  All rendered; the active one carries
@@ -53,6 +53,8 @@
     onPiercePick?: (p: Point) => void;
     /** Fired when the user clicks a toolpath's start-dot hit-box. */
     onSelectToolpath?: (toolpathId: string) => void;
+    /** Fired on double-click of an entity — opens its toolpath's dialog. */
+    onEntityDblClick?: (entityId: string) => void;
   } = $props();
 
   function screenToWorld(sx: number, sy: number): Point {
@@ -390,6 +392,7 @@
         x2={tx(e.end.x)}   y2={ty(e.end.y)}
         stroke={colorOf(e.id)} stroke-width="2"
         onclick={(evt: MouseEvent) => onEntityClick?.(e.id, { shift: evt.shiftKey, alt: evt.altKey }, clickWorld(evt))}
+        ondblclick={(evt: MouseEvent) => onEntityDblClick?.(e.id)}
         oncontextmenu={(evt: MouseEvent) => entityContextMenu(evt, e.id)}
         onmouseenter={() => { hoveredEntityId = e.id; }}
         onmouseleave={() => { if (hoveredEntityId === e.id) hoveredEntityId = null; }}
@@ -398,6 +401,7 @@
     {:else if e.type === 'ARC'}
       <path d={arcPath(e)} stroke={colorOf(e.id)} stroke-width="2" fill="none"
             onclick={(evt: MouseEvent) => onEntityClick?.(e.id, { shift: evt.shiftKey, alt: evt.altKey }, clickWorld(evt))}
+            ondblclick={(evt: MouseEvent) => onEntityDblClick?.(e.id)}
         oncontextmenu={(evt: MouseEvent) => entityContextMenu(evt, e.id)}
         onmouseenter={() => { hoveredEntityId = e.id; }}
         onmouseleave={() => { if (hoveredEntityId === e.id) hoveredEntityId = null; }}
@@ -406,6 +410,7 @@
       <circle cx={tx(e.center.x)} cy={ty(e.center.y)} r={scale * e.radius}
               stroke={colorOf(e.id)} stroke-width="2" fill="none"
               onclick={(evt: MouseEvent) => onEntityClick?.(e.id, { shift: evt.shiftKey, alt: evt.altKey }, clickWorld(evt))}
+              ondblclick={(evt: MouseEvent) => onEntityDblClick?.(e.id)}
         oncontextmenu={(evt: MouseEvent) => entityContextMenu(evt, e.id)}
         onmouseenter={() => { hoveredEntityId = e.id; }}
         onmouseleave={() => { if (hoveredEntityId === e.id) hoveredEntityId = null; }}
@@ -413,6 +418,7 @@
     {:else}
       <path d={polylinePath(e)} stroke={colorOf(e.id)} stroke-width="2" fill="none"
             onclick={(evt: MouseEvent) => onEntityClick?.(e.id, { shift: evt.shiftKey, alt: evt.altKey }, clickWorld(evt))}
+            ondblclick={(evt: MouseEvent) => onEntityDblClick?.(e.id)}
         oncontextmenu={(evt: MouseEvent) => entityContextMenu(evt, e.id)}
         onmouseenter={() => { hoveredEntityId = e.id; }}
         onmouseleave={() => { if (hoveredEntityId === e.id) hoveredEntityId = null; }}

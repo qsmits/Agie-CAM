@@ -1,6 +1,8 @@
 <script lang="ts">
   import Toolbar from './components/Toolbar.svelte';
-  import PieceSetup from './components/PieceSetup.svelte';
+  import PieceCard from './components/PieceCard.svelte';
+  import ToolpathDialog from './components/ToolpathDialog.svelte';
+  import PieceDialog from './components/PieceDialog.svelte';
   import LayerList from './components/LayerList.svelte';
   import ToolpathList from './components/ToolpathList.svelte';
   import Viewer from './components/Viewer.svelte';
@@ -15,6 +17,7 @@
   import { resolvedWalkOrientation } from './chain/orientation';
   import { resolvePiercePoint, autoPiercePoint, tangentAtChainStart } from './chain/pierce';
   import { pieceStore } from './stores/piece.svelte';
+  import { uiStore } from './stores/ui.svelte';
   import { autoSave } from './io/project';
   import { loadDxfFromText } from './io/load-dxf';
   import type { Entity, Point } from './dxf/types';
@@ -242,6 +245,14 @@
     toolpathsStore.activeId = target.id;
   }
 
+  function onEntityDblClick(entityId: string) {
+    const existing = toolpathsStore.toolpaths.find((t) => t.entityIds.includes(entityId));
+    if (existing) {
+      toolpathsStore.activeId = existing.id;
+      uiStore.openToolpath(existing.id);
+    }
+  }
+
   function onStartPick(p: Point) {
     const active = toolpathsStore.active();
     if (active) toolpathsStore.setStartOverride(active.id, p);
@@ -441,11 +452,13 @@
   <Toolbar />
   <div class="layout">
     <div class="sidebar">
-      <PieceSetup />
+      <PieceCard />
       <LayerList />
       <ToolpathList {onLocateIssue} />
     </div>
     <div class="viewer-pane">
+      <ToolpathDialog />
+      <PieceDialog />
       {#if documentStore.doc}
         {@const skipped = documentStore.doc.skipped}
         {#if skipped.length > 0}
@@ -463,6 +476,7 @@
           {onStartPick}
           {onPiercePick}
           {onSelectToolpath}
+          {onEntityDblClick}
         />
         <div class="hint">
           <strong>click</strong> entity → pick up its connected chain ·
