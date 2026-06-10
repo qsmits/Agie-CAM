@@ -382,9 +382,18 @@
     focusTarget = { x: p.x, y: p.y };
   }
 
+  let helpOpen = $state(false);
+
   function onKey(e: KeyboardEvent) {
+    // '?' opens help regardless of input focus.
+    if (e.key === '?') {
+      helpOpen = true;
+      e.preventDefault();
+      return;
+    }
+    // All other shortcuts require focus outside inputs.
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-    if (e.key === 'Escape') { snapSource = null; e.preventDefault(); }
+    if (e.key === 'Escape') { snapSource = null; uiStore.close(); e.preventDefault(); }
     if (e.key === 'n' || e.key === 'N') { toolpathsStore.create(); e.preventDefault(); }
     if (e.key === 'r' || e.key === 'R') {
       const a = toolpathsStore.active();
@@ -451,7 +460,7 @@
   ondragover={(e) => e.preventDefault()}
   ondrop={onDrop}
 >
-  <Toolbar />
+  <Toolbar helpOpen={helpOpen} onHelpOpen={() => helpOpen = true} onHelpClose={() => helpOpen = false} />
   <div class="layout">
     <div class="sidebar">
       <PieceCard />
@@ -487,19 +496,11 @@
           {onSelectToolpath}
           {onEntityDblClick}
         />
-        <div class="hint">
-          <strong>click</strong> entity → pick up its connected chain ·
-          <strong>click start dot</strong> → select that toolpath ·
-          <strong>shift+click</strong> → toggle single entity ·
-          <strong>alt+click</strong> twice → snap endpoint ·
-          <strong>cmd+click</strong> background → set start hole off-contour ·
-          <strong>right-click</strong> entity → delete entity ·
-          <strong>drag</strong> background → pan ·
-          <strong>wheel</strong> → zoom ·
-          <strong>R</strong> → reverse · <strong>N</strong> → new toolpath ·
-          <strong>Del</strong> → delete active toolpath ·
-          <strong>Esc</strong> → cancel snap
-        </div>
+        {#if snapSource}
+          <div class="snap-hint">
+            click second endpoint to snap · <strong>Esc</strong> to cancel
+          </div>
+        {/if}
       {:else}
         <div class="empty">
           <p>Drop a <code>.dxf</code> file anywhere, or use <strong>Open DXF</strong>.</p>
@@ -514,10 +515,15 @@
   .root { height: 100vh; display: flex; flex-direction: column; }
   .layout { display: flex; flex: 1; min-height: 0; }
   .sidebar { display: flex; flex-direction: column; min-width: 340px; max-width: 380px; overflow-y: auto; border-right: 1px solid #ddd; }
-  .viewer-pane { flex: 1; display: flex; flex-direction: column; padding: 0.5rem; gap: 0.25rem; overflow: hidden; overscroll-behavior: contain; min-width: 0; }
+  .viewer-pane { flex: 1; display: flex; flex-direction: column; padding: 0.5rem; gap: 0.25rem; overflow: hidden; overscroll-behavior: contain; min-width: 0; position: relative; }
   .empty { color: #888; font-size: 1.1rem; text-align: center; margin-top: 4rem; }
   .empty code { background: #eee; padding: 0 4px; border-radius: 3px; }
   .banner { background: #fff8e1; border: 1px solid #f0c46c; padding: 0.5rem 0.75rem; border-radius: 4px; color: #6b4d00; font-size: 0.9rem; }
-  .hint { font-size: 0.8rem; color: #777; margin-top: 0.5rem; text-align: center; }
-  .hint strong { color: #444; font-weight: 600; }
+  .snap-hint {
+    position: absolute; bottom: 1.5rem; left: 50%; transform: translateX(-50%);
+    background: rgba(240, 184, 0, 0.92); color: #3a2a00;
+    padding: 0.35rem 0.9rem; border-radius: 4px;
+    font-size: 0.8rem; pointer-events: none; white-space: nowrap;
+  }
+  .snap-hint strong { font-weight: 700; }
 </style>

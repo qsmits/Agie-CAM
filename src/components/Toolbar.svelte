@@ -7,9 +7,14 @@
   import HelpDialog from './HelpDialog.svelte';
   import DxfInfoDialog from './DxfInfoDialog.svelte';
 
+  let { helpOpen = false, onHelpOpen, onHelpClose }: {
+    helpOpen?: boolean;
+    onHelpOpen?: () => void;
+    onHelpClose?: () => void;
+  } = $props();
+
   let busy = $state(false);
   let message = $state<string | null>(null);
-  let helpOpen = $state(false);
   let infoOpen = $state(false);
   let projectFileInput = $state<HTMLInputElement | null>(null);
 
@@ -147,12 +152,13 @@
     disabled={!documentStore.doc}
     title="What was parsed / skipped from the loaded DXF"
   >i</button>
-  <button class="help" onclick={() => (helpOpen = true)} title="Settings reference (what each field does)">?</button>
 
   {#if message}<span class="msg">{message}</span>{/if}
+
+  <button class="help" onclick={onHelpOpen} title="Help (?)">?</button>
 </header>
 
-<HelpDialog open={helpOpen} onClose={() => (helpOpen = false)} />
+<HelpDialog open={helpOpen} onClose={onHelpClose} />
 <DxfInfoDialog open={infoOpen} onClose={() => (infoOpen = false)} />
 
 <style>
@@ -173,7 +179,7 @@
   .file input { display: none; }
   button { padding: 0.35rem 0.75rem; font-size: 0.95rem; cursor: pointer; }
   button:disabled { cursor: not-allowed; opacity: 0.5; }
-  .help { width: 1.8rem; padding: 0.2rem; border-radius: 50%; font-weight: 600; color: #4a6fcc; border: 1px solid #4a6fcc; background: white; }
+  .help { width: 1.8rem; padding: 0.2rem; border-radius: 50%; font-weight: 600; color: #4a6fcc; border: 1px solid #4a6fcc; background: white; margin-left: auto; }
   .help:hover { background: #4a6fcc; color: white; }
   .info { width: 1.8rem; padding: 0.2rem; border-radius: 50%; font-weight: 600; color: #2a8060; border: 1px solid #2a8060; background: white; font-family: serif; font-style: italic; }
   .info:hover:not(:disabled) { background: #2a8060; color: white; }
