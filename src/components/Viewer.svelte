@@ -171,14 +171,12 @@
   let startSnapActive = $state(false);
   let startLivePos = $state<Point | null>(null);
   let startDragCandidates = $state<Point[]>([]);
-  let startDragOverlayId = $state<string | null>(null);
   const START_SNAP_PX = 8;
 
   function startStartDrag(e: PointerEvent, overlay: typeof overlays[number]) {
     if (e.button !== 0) return;
     if (!overlay?.start) return;
     startDragging = true;
-    startDragOverlayId = overlay.toolpathId ?? null;
     startDragCandidates = overlay.start.candidates.slice();
     startSnapActive = false;
     startLivePos = null;
@@ -193,7 +191,6 @@
       // Cancel start-dot drag without committing. Also clear pan state —
       // if a wedged gesture left `dragging` set, Esc must fully release.
       startDragging = false;
-      startDragOverlayId = null;
       startDragCandidates = [];
       startSnapActive = false;
       startLivePos = null;
@@ -233,6 +230,8 @@
     const e = doc.entities.find((x) => x.id === hoveredEntityId);
     return e ? measureEntity(e) : null;
   });
+  const tx = (x: number) => panX + scale * x;
+  const ty = (y: number) => panY - scale * y;
   let originSx = $derived(tx(0));
   let originSy = $derived(ty(0));
   function onPointerMove(e: PointerEvent) {
@@ -296,7 +295,6 @@
         : (startLivePos ?? cursorWorld);
       // Clear all start-drag state first.
       startDragging = false;
-      startDragOverlayId = null;
       startDragCandidates = [];
       startSnapActive = false;
       startLivePos = null;
@@ -334,9 +332,6 @@
   function onWindowPointerUp() {
     if (startDragging || pierceDragging || dragging) onPointerUp();
   }
-
-  const tx = (x: number) => panX + scale * x;
-  const ty = (y: number) => panY - scale * y;
 
   /**
    * SVG path string for an arc from `from` to `to` that arrives at `to` along
@@ -484,6 +479,7 @@
     <span class="readout">hovered: {hoveredMeasurement}</span>
   {/if}
 </div>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
 <svg
   bind:this={svgEl}
   class="viewer"
@@ -651,6 +647,7 @@
   {/each}
 
   {#each overlays as overlay, ovIdx (ovIdx)}
+    {#if overlay}
     {#if overlay.tabMarker && overlay.tabMarker.length >= 2}
       <!-- Tab marker: amber polyline showing the last sepCut mm of the contour.
            Non-interactive, rendered over entity strokes so it's clearly visible. -->
@@ -840,6 +837,7 @@
       <circle cx={ix} cy={iy} r="14" fill="rgba(220, 20, 60, 0.18)" stroke="crimson" stroke-width="2" pointer-events="none" />
       <line x1={ix - 8} y1={iy - 8} x2={ix + 8} y2={iy + 8} stroke="crimson" stroke-width="3" pointer-events="none" />
       <line x1={ix - 8} y1={iy + 8} x2={ix + 8} y2={iy - 8} stroke="crimson" stroke-width="3" pointer-events="none" />
+    {/if}
     {/if}
   {/each}
 </svg>

@@ -169,6 +169,18 @@ npm run test:watch
 npm run check
 ```
 
+Runs `svelte-check` — catches type errors and a11y issues in Svelte files that
+plain `tsc` misses.
+
+### Full gate (tests + types + svelte-check + build)
+
+```bash
+npm run verify
+```
+
+Runs the complete CI-equivalent gate in one command: `vitest run`, `tsc --noEmit`,
+`svelte-check`, and `vite build`. Use this before merging.
+
 ## Packaged builds
 
 Static web bundle (anywhere a static site can be hosted):

@@ -176,7 +176,6 @@
     flex-shrink: 0;
   }
   .new-btn:hover { background: rgba(238,238,238,0.85); }
-  .body { }
   ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.4rem; }
 
   /* Card layout: each toolpath is a visually distinct block.  The card-color

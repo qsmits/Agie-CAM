@@ -9,7 +9,6 @@
   import { documentStore } from './stores/document.svelte';
   import { toolpathsStore } from './stores/toolpaths.svelte';
   import { layersStore } from './stores/layers.svelte';
-  import { parseDxf } from './dxf/parse';
   import { buildComponents } from './chain/components';
   import { distance, pointOnCircle } from './chain/geometry';
   import { offsetWalk, wireRadiusFromThread, type OffsetSegment } from './chain/offset';
@@ -168,7 +167,7 @@
       // Only render when the two are meaningfully separated.
       const dx = resolvedPierce.x - cutStart.x;
       const dy = resolvedPierce.y - cutStart.y;
-      let leadIn: ViewerOverlay extends infer O ? O extends { leadIn?: infer L } ? L : never : never;
+      let leadIn: (ViewerOverlay extends infer O ? O extends { leadIn?: infer L } ? L : never : never) | undefined = undefined;
       if (Math.hypot(dx, dy) > 1e-6 && resolved.walk.length > 0) {
         const tangent = t.cut.entry.mode === 'tangent'
           ? tangentAtChainStart(
@@ -207,7 +206,7 @@
     }
 
     // If user is mid-snap but no toolpath is active, still show the snap source.
-    if (snapSource && !out.some((o) => o.snapSource)) {
+    if (snapSource && !out.some((o) => o?.snapSource)) {
       out.push({ color: '#888', snapSource: snapSource.point });
     }
 
@@ -483,6 +482,7 @@
 
 <svelte:window onkeydown={onKey} />
 
+<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="root"
   ondragover={(e) => e.preventDefault()}

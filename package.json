@@ -13,6 +13,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "check": "svelte-check --tsconfig ./tsconfig.json",
+    "verify": "vitest run && tsc --noEmit && svelte-check --tsconfig ./tsconfig.json && vite build",
     "electron:dev": "concurrently --kill-others \"npm:dev\" \"wait-on http://localhost:5173 && electron .\"",
     "electron:run": "electron .",
     "electron:pack": "npm run build && electron-builder --dir",

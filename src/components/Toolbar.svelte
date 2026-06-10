@@ -2,7 +2,7 @@
   import { documentStore } from '../stores/document.svelte';
   import { toolpathsStore } from '../stores/toolpaths.svelte';
   import { exportToolpaths } from '../io/export';
-  import { downloadProjectFile, loadProjectFromText, clearSaved, applyProjectFromText, PROJECT_EXTENSION } from '../io/project';
+  import { downloadProjectFile, loadProjectFromText, clearSaved, applyProjectFromText } from '../io/project';
   import { loadDxfFromText } from '../io/load-dxf';
   import HelpDialog from './HelpDialog.svelte';
   import DxfInfoDialog from './DxfInfoDialog.svelte';
