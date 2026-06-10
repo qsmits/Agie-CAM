@@ -164,7 +164,7 @@ describe('UiStore', () => {
     expect(uiStore.isSidebarCollapsed('toolpaths')).toBe(false);
   });
 
-  it('toggleSidebar collapses layers when toggled from default', () => {
+  it('toggleSidebar expands layers when toggled from default', () => {
     expect(uiStore.isSidebarCollapsed('layers')).toBe(true);
     uiStore.toggleSidebar('layers');
     expect(uiStore.isSidebarCollapsed('layers')).toBe(false);

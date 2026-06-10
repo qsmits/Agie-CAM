@@ -10,6 +10,7 @@ import {
 import type { ResolvedClosed, ResolvedOpen } from '../src/chain/resolve';
 import type { CutSetup } from '../src/sbl/types';
 import { DEFAULT_CUT } from '../src/sbl/types';
+import { isInsideClosedChain } from '../src/chain/contain';
 
 // Minimal resolved closed chain: CCW square 10x10
 function makeClosedCCW(): ResolvedClosed {
@@ -355,6 +356,216 @@ describe('resolvePiercePoint', () => {
   it('null → auto', () => {
     const r = makeClosedCCW();
     const p = resolvePiercePoint(r, cutPerp('punch'), true, null);
+    expect(p.x).toBeCloseTo(0);
+    expect(p.y).toBeCloseTo(-5);
+  });
+});
+
+// ── Containment-aware retry — tight-arc pockets ──────────────────────────────
+//
+// Fixture: a closed CCW "lobe" whose chain start sits on a tight arc.
+// The lobe is a narrow oval: a right-semicircle (r=1.5 mm) + a left-semicircle
+// (r=1.5 mm), total width 3 mm, height 6 mm (radius 3). Chain start is at the
+// rightmost point of the right arc (3, 0), tangent pointing upward (+y).
+//
+//   Arc A (right, CCW): center (1.5, 0), r=1.5. Start angle=0 (point 3,0),
+//                       end angle=π (point 0,0).
+//   Arc B (left,  CCW): center (1.5, 0) ... wait, we need a CLOSED shape.
+//
+// Simpler: a thin pill-shaped pocket:
+//   center A at (0, 0), r=1.5  → right half: start=−π/2 to +π/2 (CCW)
+//   center B at (0, 3), r=1.5  → left half:  start=+π/2 to +3π/2 (CCW)
+//
+// Width = 3 mm, R_local = 1.5 mm. entryLength = 3 mm > R_local.
+// Die comp + CCW → waste side = inside (left of travel).
+// Uncorrected tangent pierce lands outside the narrow pocket.
+// The halving ladder should find a valid inside point.
+
+/**
+ * Build a closed CCW "pill" contour:
+ *   bottom arc: center=(0,0), r=1.5, from −π/2 (0,−1.5) CCW to +π/2 (0,+1.5)
+ *   top arc:    center=(0,3), r=1.5, from +π/2 (0,+4.5) CCW to +3π/2 (0,+1.5)
+ *
+ * Chain start = (0, −1.5) (bottommost point), tangent = (+1, 0) rightward.
+ * Die comp, CCW → waste side = left = +y → full uncorrected tangent pierce
+ * (with R=3) lands at (0,−1.5) + (0,1)*3 − (1,0)*3 = (−3, 1.5), which is
+ * OUTSIDE the 3-mm-wide pill.
+ */
+function makeTightArcPillCCW(): ResolvedClosed {
+  const PI = Math.PI;
+  return {
+    kind: 'closed',
+    startPoint: { x: 0, y: -1.5 },
+    nodePoints: [
+      { x: 0, y: -1.5 },
+      { x: 0, y:  1.5 },
+    ],
+    walk: [
+      {
+        // Bottom arc: center=(0,0), r=1.5, CCW from −π/2 to π/2 (right half)
+        entity: {
+          type: 'ARC',
+          id: 'arc_bottom',
+          layer: '0',
+          center: { x: 0, y: 0 },
+          radius: 1.5,
+          startAngle: -PI / 2,
+          endAngle:   PI / 2,
+        },
+        reversed: false,
+      },
+      {
+        // Top arc: center=(0,3), r=1.5, CCW from π/2 to 3π/2 (left half)
+        // At π/2 relative to center(0,3): point = (0, 3+1.5) = (0, 4.5) — too high;
+        // adjust: start=π/2 means point (1.5cos(π/2)+0, 1.5sin(π/2)+3) = (0, 4.5).
+        // We want the top arc to go from (0, 1.5) back to (0, -1.5)... hmm.
+        //
+        // Actually let's use a simpler pill: just two arcs sharing endpoints at
+        // (0, -1.5) and (0, 1.5):
+        //   arc_right: center=(0,0), r=1.5, CCW from -π/2 to π/2 → right half
+        //   arc_left:  center=(0,0) WON'T WORK — would trace the same circle.
+        //
+        // Use two offset centers:
+        //   arc_right: center=(−d, 0), r=sqrt(d²+2.25), ... complex.
+        //
+        // Simplest closed CCW shape with a tight arc at start:
+        //   Top half: center=(0,0), r=1.5, CCW from π/2 to 3π/2 → left half
+        //   traversal goes from (0,1.5) CCW through (−1.5,0) to (0,−1.5).
+        //
+        // That gives us a full CIRCLE of r=1.5. But we want TWO arcs so there's
+        // no lone-circle fast-path.  Use two semicircles with centers offset:
+        //   arc_right: center=(0.75,0), r=?, endpoints (0,−1.5),(0,1.5) — messy.
+        //
+        // Use a simple rectangle-like shape with very tight rounded ends.
+        // Easier: just use a rect chain where chain start is on an ARC entity of
+        // small radius. Use an ARC as the first entity.
+        //
+        // FINAL design: two arcs, centers at (0,0):
+        //   arc_right: center=(0,0) r=1.5, CCW startAngle=−π/2 → endAngle=π/2
+        //   arc_left:  center=(0,0) r=1.5, CCW startAngle=π/2  → endAngle=3π/2
+        // Together they trace the full circle CCW → closed & valid.
+        // Chain start = (0,−1.5), tangent = (+1,0), local radius = 1.5.
+        entity: {
+          type: 'ARC',
+          id: 'arc_top',
+          layer: '0',
+          center: { x: 0, y: 0 },
+          radius: 1.5,
+          startAngle:  PI / 2,
+          endAngle:   -PI / 2,  // i.e. 3π/2 = −π/2 in [−π,π] — full left half CCW
+        },
+        reversed: false,
+      },
+    ],
+  };
+}
+
+describe('autoPiercePoint — containment-aware retry for tight-arc pockets', () => {
+  /**
+   * REGRESSION: current code (before fix) places pierce OUTSIDE the pill.
+   * After fix: pierce must be INSIDE (isInsideClosedChain returns true).
+   *
+   * Pill: two CCW semicircles sharing center (0,0), r=1.5.
+   * Chain start = (0,−1.5). Tangent t=(+1,0). Die/CCW → n=(0,+1).
+   * entryLength R=3 (> local radius 1.5).
+   * Uncorrected tangent: pierce = (0,−1.5)+(0,3)−(3,0) = (−3, 1.5) — OUTSIDE.
+   */
+  it('regression: die/CCW tangent, tight arc (R_local=1.5 < R=3) → pierce inside pill (not outside)', () => {
+    const resolved = makeTightArcPillCCW();
+    const cut: CutSetup = {
+      ...DEFAULT_CUT,
+      comp: 'die',
+      entry: { mode: 'tangent', leadLength: 3 },
+    };
+    const pierce = autoPiercePoint(resolved, cut, /* ccw */ true);
+
+    // The uncorrected point (−3, 1.5) is outside; verify the fixed code
+    // returns a point inside the pill.
+    const inside = isInsideClosedChain(pierce, resolved);
+    expect(inside, 'pierce must be inside the closed pill contour').toBe(true);
+  });
+
+  it('regression: die/CCW perpendicular, tight arc (R_local=1.5 < R=3) → pierce inside pill', () => {
+    const resolved = makeTightArcPillCCW();
+    const cut: CutSetup = {
+      ...DEFAULT_CUT,
+      comp: 'die',
+      entry: { mode: 'perpendicular', leadLength: 3 },
+    };
+    const pierce = autoPiercePoint(resolved, cut, /* ccw */ true);
+
+    // Uncorrected perp: (0,−1.5)+(0,3) = (0,1.5) — ON the boundary, fails.
+    // After fix (halving): should land strictly inside.
+    const inside = isInsideClosedChain(pierce, resolved);
+    expect(inside, 'pierce must be inside the closed pill contour').toBe(true);
+  });
+
+  it('halving ladder: result R is strictly less than entryLength (halved at least once)', () => {
+    const resolved = makeTightArcPillCCW();
+    const cut: CutSetup = {
+      ...DEFAULT_CUT,
+      comp: 'die',
+      entry: { mode: 'tangent', leadLength: 3 },
+    };
+    const pierce = autoPiercePoint(resolved, cut, /* ccw */ true);
+    // The pierce must be closer to the start than entryLength (R was halved)
+    const dx = pierce.x - 0;   // startPoint = (0, -1.5)
+    const dy = pierce.y - (-1.5);
+    const dist = Math.hypot(dx, dy);
+    // Full R=3 tangent would put center at (0, 1.5) and pierce at (−3, 1.5),
+    // distance from start = sqrt(9+9) ≈ 4.24. With halved R=1.5, much closer.
+    // We just verify it's < entryLength * sqrt(2) + epsilon (i.e. not the full shot).
+    expect(dist).toBeLessThan(3 * Math.SQRT2 - 0.01);
+  });
+
+  it('punch symmetric: narrow outside feature → pierce must be OUTSIDE the closed contour', () => {
+    // For punch comp on a CCW contour: waste side = right = −y (outside).
+    // The same pill, punch/CCW → n=(0,−1), uncorrected perp pierce = (0,−4.5) outside ✓
+    // No halving needed for perp with R=3 here (outside is correct side).
+    // But we verify the behaviour is correct regardless.
+    const resolved = makeTightArcPillCCW();
+    const cut: CutSetup = {
+      ...DEFAULT_CUT,
+      comp: 'punch',
+      entry: { mode: 'perpendicular', leadLength: 3 },
+    };
+    const pierce = autoPiercePoint(resolved, cut, /* ccw */ true);
+    const inside = isInsideClosedChain(pierce, resolved);
+    // punch → pierce should be OUTSIDE (inside === false)
+    expect(inside, 'punch pierce must be outside the contour').toBe(false);
+  });
+
+  it('open chain: containment check skipped — result unchanged vs current behavior', () => {
+    // Open chain with left comp, perpendicular R=3.
+    // Start=(0,0), tangent=(1,0) (rightward), left → n=(0,1).
+    // Expected pierce = (0,3). No containment applied.
+    const open: ResolvedOpen = {
+      kind: 'open',
+      startPoint: { x: 0, y: 0 },
+      endPoint: { x: 10, y: 0 },
+      nodePoints: [{ x: 0, y: 0 }, { x: 10, y: 0 }],
+      walk: [{
+        entity: { type: 'LINE', id: 'l1', layer: '0', start: { x: 0, y: 0 }, end: { x: 10, y: 0 } },
+        reversed: false,
+      }],
+    };
+    const cut: CutSetup = {
+      ...DEFAULT_CUT,
+      comp: 'left',
+      entry: { mode: 'perpendicular', leadLength: 3 },
+    };
+    const pierce = autoPiercePoint(open, cut, true);
+    expect(pierce.x).toBeCloseTo(0);
+    expect(pierce.y).toBeCloseTo(3);
+  });
+
+  it('existing square fixture: byte-identity preserved (auto pierce unchanged for non-tight geometry)', () => {
+    // CCW square 10×10, punch/CCW, perpendicular R=5.
+    // Pierce = (0,−5). R=5 < half the square side=5 → borderline but the uncorrected
+    // point (0,−5) is OUTSIDE for punch (correct for punch). No halving needed.
+    const r = makeClosedCCW();
+    const cut = cutPerp('punch');
+    const p = autoPiercePoint(r, cut, true);
     expect(p.x).toBeCloseTo(0);
     expect(p.y).toBeCloseTo(-5);
   });

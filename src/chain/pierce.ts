@@ -6,12 +6,23 @@
  *   - pierce point = start + wasteSideNormal * entryLength   (perpendicular / library)
  *   - pierce point = start + n*R - t*R = center - t*R        (tangent, quarter-arc)
  *   - degenerate chain (zero-length tangent) → chain start, no NaN
+ *
+ * Containment-aware retry (CLOSED chains only):
+ *   For die/pocket: waste side = inside → pierce must be INSIDE the contour.
+ *   For punch:      waste side = outside → pierce must be OUTSIDE the contour.
+ *   If the uncorrected candidate lands on the wrong side, R is halved up to 4
+ *   times. If tangent mode still fails after all halvings, perpendicular mode is
+ *   tried with the same halving ladder. A point that still fails → chain start
+ *   fallback (export validation will flag it).
+ *   Open chains: no containment check (no inside/outside).
  */
 import type { Point } from '../dxf/types';
 import type { Entity } from '../dxf/types';
 import type { ResolvedToolpath } from './resolve';
 import type { CutSetup } from '../sbl/types';
 import { resolveCompSide } from '../sbl/emit';
+import { isInsideClosedChain } from './contain';
+import type { ResolvedClosed } from './resolve';
 
 // ── Geometry helpers ────────────────────────────────────────────────────────
 
@@ -104,6 +115,84 @@ export function wasteSideNormal(
     : { x:  t.y, y: -t.x };  // 90° CW  from t
 }
 
+// ── Containment helpers ─────────────────────────────────────────────────────
+
+/**
+ * Determine whether the pierce point should be INSIDE the closed contour.
+ *
+ * Die / pocket (waste-side = inside): pierce hole must be inside.
+ *   die/CCW → c_left  → inside ✓
+ *   die/CW  → c_right → the kerf sits inside the pocket boundary; pierce inside.
+ *   (For explicit left/right on a closed chain the caller cannot know inside vs.
+ *    outside without orientation — we conservatively check: if the uncorrected
+ *    point is on the waste side the placement is already valid; skip extra check.)
+ *
+ * Punch / non_collar (waste-side = outside): pierce hole must be outside.
+ *
+ * The simple heuristic: resolve the SBL comp side.
+ *   c_left  (waste left)  → die scenario → pierce inside.
+ *   c_right (waste right) → punch scenario → pierce outside.
+ *
+ * For explicit 'left'/'right' comp we cannot know inside vs. outside without
+ * walking the orientation, so we skip containment (return null).
+ */
+function pierceInsideExpected(comp: CutSetup['comp'], ccw: boolean): boolean | null {
+  if (comp === 'left' || comp === 'right') {
+    // Explicit side: we don't have enough context to determine inside/outside
+    // without knowing the physical intent. Skip containment check.
+    return null;
+  }
+  const sblSide = resolveCompSide(comp === 'none' ? 'die' : comp, ccw);
+  // c_left → die → pierce inside the contour (inside the hole).
+  // c_right → punch → pierce outside the contour.
+  return sblSide === 'c_left';
+}
+
+/**
+ * Compute a candidate pierce point for perpendicular mode with the given R.
+ */
+function candidatePerp(start: Point, n: Point, R: number): Point {
+  return { x: start.x + n.x * R, y: start.y + n.y * R };
+}
+
+/**
+ * Compute a candidate pierce point for tangent (quarter-arc) mode with the given R.
+ * pierce = start + n*R - t*R
+ */
+function candidateTangent(start: Point, n: Point, t: Point, R: number): Point {
+  const cx = start.x + n.x * R;
+  const cy = start.y + n.y * R;
+  return { x: cx - t.x * R, y: cy - t.y * R };
+}
+
+/**
+ * Try a halving ladder for the given compute function.
+ * Returns the first candidate that satisfies the containment expectation, or
+ * null if none do after maxHalvings attempts.
+ *
+ * @param computeFn   Function from R → candidate point.
+ * @param R           Initial lead radius.
+ * @param maxHalvings Number of halvings to attempt (each halves R).
+ * @param wantInside  Whether the point should be inside (true) or outside (false).
+ * @param resolved    The closed contour to test against.
+ */
+function tryHalvingLadder(
+  computeFn: (r: number) => Point,
+  R: number,
+  maxHalvings: number,
+  wantInside: boolean,
+  resolved: ResolvedClosed,
+): Point | null {
+  for (let i = 0; i <= maxHalvings; i++) {
+    const r = R / Math.pow(2, i);
+    const candidate = computeFn(r);
+    const inside = isInsideClosedChain(candidate, resolved);
+    if (inside === null) return candidate; // can't sample → accept
+    if (inside === wantInside) return candidate;
+  }
+  return null;
+}
+
 /**
  * Compute the auto-placed pierce point from lead-in settings.
  *
@@ -133,16 +222,58 @@ export function autoPiercePoint(
 
   const n = wasteSideNormal(t, cut.comp, ccw);
 
-  if (mode === 'perpendicular') {
-    return { x: start.x + n.x * R, y: start.y + n.y * R };
+  // ── Open chains: no containment check ──────────────────────────────────────
+  if (resolved.kind !== 'closed') {
+    if (mode === 'perpendicular') {
+      return candidatePerp(start, n, R);
+    }
+    return candidateTangent(start, n, t, R);
   }
 
-  // tangent: quarter-circle approach
-  // center = start + n*R
-  // pierce = center - t*R  = start + n*R - t*R
-  const cx = start.x + n.x * R;
-  const cy = start.y + n.y * R;
-  return { x: cx - t.x * R, y: cy - t.y * R };
+  // ── Closed chains: containment-aware retry ──────────────────────────────────
+  const wantInside = pierceInsideExpected(cut.comp, ccw);
+
+  if (wantInside === null) {
+    // Explicit left/right comp: skip containment check, use uncorrected formula.
+    if (mode === 'perpendicular') {
+      return candidatePerp(start, n, R);
+    }
+    return candidateTangent(start, n, t, R);
+  }
+
+  const MAX_HALVINGS = 4;
+  const closedResolved = resolved; // TypeScript narrowing
+
+  if (mode === 'perpendicular') {
+    const result = tryHalvingLadder(
+      (r) => candidatePerp(start, n, r),
+      R,
+      MAX_HALVINGS,
+      wantInside,
+      closedResolved,
+    );
+    return result ?? { ...start };
+  }
+
+  // tangent mode: try tangent halving ladder, then fall back to perp halving.
+  const tangentResult = tryHalvingLadder(
+    (r) => candidateTangent(start, n, t, r),
+    R,
+    MAX_HALVINGS,
+    wantInside,
+    closedResolved,
+  );
+  if (tangentResult !== null) return tangentResult;
+
+  // Tangent mode exhausted — fall back to perpendicular halving.
+  const perpResult = tryHalvingLadder(
+    (r) => candidatePerp(start, n, r),
+    R,
+    MAX_HALVINGS,
+    wantInside,
+    closedResolved,
+  );
+  return perpResult ?? { ...start };
 }
 
 /**
