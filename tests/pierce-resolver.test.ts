@@ -162,3 +162,56 @@ describe('applyProject migration warning for null piercePoints', () => {
     }
   });
 });
+
+describe('applyProject migration warning for stored passes (Model B tech-record)', () => {
+  // The tech-record message is emitted when any toolpath carries a stored passes
+  // value other than 1 or undefined — the field is deprecated regardless of its value.
+
+  /** Minimal valid toolpath with an explicit passes value. */
+  function makeToolpathWithPasses(passes: number) {
+    return {
+      id: 'tp1', name: 'test', color: '#e6194B', entityIds: [],
+      startOverride: null, direction: 'forward' as const, selectedForExport: true,
+      cut: { ...DEFAULT_CUT, cutType: 'closed_contour' as const, comp: 'die' as const, passes },
+      piercePoint: null,
+    };
+  }
+
+  it('emits tech-record warning when a toolpath has passes:3', () => {
+    const result = applyProject({
+      version: 2,
+      dxfFilename: 'test.dxf',
+      dxfHash: 'abc123',
+      piece: { ...DEFAULT_PIECE },
+      tolerance: 0.01,
+      hiddenLayers: [],
+      toolpaths: [makeToolpathWithPasses(3)],
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      const hasTechRecordWarning = result.warnings.some((w: string) =>
+        w.toLowerCase().includes('technology record') || w.toLowerCase().includes('tech record'),
+      );
+      expect(hasTechRecordWarning).toBe(true);
+    }
+  });
+
+  it('does NOT emit tech-record warning when a toolpath has passes:1', () => {
+    const result = applyProject({
+      version: 2,
+      dxfFilename: 'test.dxf',
+      dxfHash: 'abc123',
+      piece: { ...DEFAULT_PIECE },
+      tolerance: 0.01,
+      hiddenLayers: [],
+      toolpaths: [makeToolpathWithPasses(1)],
+    });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      const hasTechRecordWarning = result.warnings.some((w: string) =>
+        w.toLowerCase().includes('technology record') || w.toLowerCase().includes('tech record'),
+      );
+      expect(hasTechRecordWarning).toBe(false);
+    }
+  });
+});

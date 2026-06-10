@@ -15,11 +15,15 @@
   /**
    * Extract the pass-count portion of a quality preset hint string.
    * QUALITY_PRESETS hints are like "4 passes · heights 15–80mm (Berco) / …".
-   * Returns the leading "N passes" fragment, or null if not found.
+   * Returns the leading "N passes" fragment (before ·), or null if:
+   *   - the preset has no hint, OR
+   *   - the hint has no '·' separator (guard: avoid rendering the whole hint
+   *     as the pass fragment if a future preset omits the separator).
    */
   function presetPassHint(qualityName: string): string | null {
     const preset = QUALITY_PRESETS[qualityName];
     if (!preset?.hint) return null;
+    if (!preset.hint.includes('·')) return null;
     const m = preset.hint.match(/^([^·]+)/);
     return m ? m[1].trim() : null;
   }
@@ -36,6 +40,9 @@
   // Deleting the toolpath must also drop the dialog's entry in the ui store,
   // or a hidden "zombie" ref keeps eating Esc presses and z-index slots.
   $effect(() => { if (!t) uiStore.close(dialogKey); });
+
+  /** Pass-count fragment for the active quality preset (null for custom or no-separator hints). */
+  let passHint = $derived(t ? presetPassHint(t.cut.quality.name) : null);
 
   /** The auto pierce position for the current toolpath (used in 'reset to auto' hint). */
   let autoPierceDisplay = $derived.by(() => {
@@ -108,10 +115,10 @@
         </label>
         <div class="field narrow" title="Pass count is determined by the machine's technology record (matched from the quality preset). The SBL emits one WORK per standard-cycle contour; pocketing always emits rough + finish. Trims are written by JE_GenerateCuts ASAGIE.">
           <span class="lbl">passes</span>
-          {#if presetPassHint(t.cut.quality.name)}
-            <span class="fixed-value passes-info">{presetPassHint(t.cut.quality.name)} · from tech record</span>
+          {#if passHint}
+            <span class="fixed-value passes-info">{passHint} · from tech record</span>
           {:else}
-            <span class="fixed-value passes-info">from tech record (custom quality)</span>
+            <span class="fixed-value passes-info">from tech record</span>
           {/if}
         </div>
       </div>

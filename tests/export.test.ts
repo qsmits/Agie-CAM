@@ -284,6 +284,32 @@ describe('buildFiles — pierce sheet shows base toolpath name (I3)', () => {
   });
 });
 
+// ─── Shared helper: a minimal valid closed square contour ────────────────────
+
+/**
+ * Returns a ResolvedClosed representing a 10×10 unit square.
+ * Shared by I4 closed_contour and pocketing tests — both need an identical
+ * square geometry; extracting it avoids duplicating the walk/nodePoints setup.
+ */
+function makeSquareResolved(): ResolvedClosed {
+  const p0 = { x: 0, y: 0 };
+  const p1 = { x: 10, y: 0 };
+  const p2 = { x: 10, y: 10 };
+  const p3 = { x: 0, y: 10 };
+  const line = (id: string, s: typeof p0, e: typeof p0): LineEntity => ({ id, type: 'LINE', layer: '0', start: s, end: e });
+  return {
+    kind: 'closed',
+    walk: [
+      { entity: line('a', p0, p1), reversed: false },
+      { entity: line('b', p1, p2), reversed: false },
+      { entity: line('c', p2, p3), reversed: false },
+      { entity: line('d', p3, p0), reversed: false },
+    ],
+    startPoint: p0,
+    nodePoints: [p0, p1, p2, p3],
+  };
+}
+
 // ─── (I4) Model B: standard cycle with stored passes=3 emits exactly 1 ISO ───
 
 describe('buildFiles — Model B standard-cycle regression (I4)', () => {
@@ -292,24 +318,6 @@ describe('buildFiles — Model B standard-cycle regression (I4)', () => {
     // Pass count comes from the tech record, not from the SBL WORK count.
     // Pre-fix: passes=3 would emit 3 ISOs and 3 SblJobs (triple-cut — dangerous!).
     // Post-fix: exactly 1 ISO regardless of stored passes.
-    function makeClosedResolved(): ResolvedClosed {
-      const p0 = { x: 0, y: 0 };
-      const p1 = { x: 10, y: 0 };
-      const p2 = { x: 10, y: 10 };
-      const p3 = { x: 0, y: 10 };
-      const line = (id: string, s: typeof p0, e: typeof p0): LineEntity => ({ id, type: 'LINE', layer: '0', start: s, end: e });
-      return {
-        kind: 'closed',
-        walk: [
-          { entity: line('a', p0, p1), reversed: false },
-          { entity: line('b', p1, p2), reversed: false },
-          { entity: line('c', p2, p3), reversed: false },
-          { entity: line('d', p3, p0), reversed: false },
-        ],
-        startPoint: p0,
-        nodePoints: [p0, p1, p2, p3],
-      };
-    }
     const tp: Toolpath = {
       id: 'tp-die',
       name: 'DIE',
@@ -331,7 +339,7 @@ describe('buildFiles — Model B standard-cycle regression (I4)', () => {
     const ctx: BuildFilesContext = {
       doc: makeDoc(),
       piece: { ...DEFAULT_PIECE },
-      resolveToolpathFn: () => makeClosedResolved(),
+      resolveToolpathFn: () => makeSquareResolved(),
     };
     const result = buildFiles([tp], ctx);
     if ('kind' in result) throw new Error(`expected map, got ${JSON.stringify(result)}`);
@@ -341,24 +349,6 @@ describe('buildFiles — Model B standard-cycle regression (I4)', () => {
 
   it('pocketing emits exactly 2 ISOs (rough + finish pair) — corpus-verified', () => {
     // Corpus: 237239.SBL, 206292.SBL — always rough+finish pair, never 1 or 3.
-    function makeClosedResolvedForPocket(): ResolvedClosed {
-      const p0 = { x: 0, y: 0 };
-      const p1 = { x: 10, y: 0 };
-      const p2 = { x: 10, y: 10 };
-      const p3 = { x: 0, y: 10 };
-      const line = (id: string, s: typeof p0, e: typeof p0): LineEntity => ({ id, type: 'LINE', layer: '0', start: s, end: e });
-      return {
-        kind: 'closed',
-        walk: [
-          { entity: line('a', p0, p1), reversed: false },
-          { entity: line('b', p1, p2), reversed: false },
-          { entity: line('c', p2, p3), reversed: false },
-          { entity: line('d', p3, p0), reversed: false },
-        ],
-        startPoint: p0,
-        nodePoints: [p0, p1, p2, p3],
-      };
-    }
     const tp: Toolpath = {
       id: 'tp-pocket',
       name: 'POCKET',
@@ -380,7 +370,7 @@ describe('buildFiles — Model B standard-cycle regression (I4)', () => {
     const ctx: BuildFilesContext = {
       doc: makeDoc(),
       piece: { ...DEFAULT_PIECE },
-      resolveToolpathFn: () => makeClosedResolvedForPocket(),
+      resolveToolpathFn: () => makeSquareResolved(),
     };
     const result = buildFiles([tp], ctx);
     if ('kind' in result) throw new Error(`expected map, got ${JSON.stringify(result)}`);

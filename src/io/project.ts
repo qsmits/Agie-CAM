@@ -137,7 +137,13 @@ export function applyProject(p: SerializedProject): ApplyProjectResult {
   // Standard cycles emit one WORK per toolpath; pocketing always emits the corpus
   // pair (rough + finish).  Stored passes > 1 in older project files are harmless
   // (the value is now ignored during export) but warn so the user is informed.
-  const hasStoredMultiPass = cloned.some((tp) => Number.isFinite(tp.cut?.passes) && tp.cut.passes > 1);
+  const hasStoredMultiPass = cloned.some((tp) => {
+    const p = tp.cut?.passes;
+    // Warn for any stored value that is not exactly 1 or absent (undefined).
+    // This catches junk values (NaN, 0, negatives) as well as >1.
+    if (p === undefined) return false;
+    return p !== 1;
+  });
   if (hasStoredMultiPass) {
     migrationWarnings.push(
       'Pass counts are now derived from the machine\'s technology record (quality preset) — ' +

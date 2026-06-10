@@ -59,7 +59,7 @@
           <ol>
             <li><strong>Open DXF</strong> — drop a <code>.dxf</code> file or use the Open DXF button.</li>
             <li><strong>Assign toolpaths</strong> — click an entity to pick up its connected chain. Each chain becomes one toolpath. Use the layer panel to hide construction geometry.</li>
-            <li><strong>Settings</strong> — click a toolpath row (✎ or double-click) to open its floating settings dialog. Set cut type, compensation, passes, lead-in, and quality. Click the Piece summary bar to open piece/machine settings.</li>
+            <li><strong>Settings</strong> — click a toolpath row (✎ or double-click) to open its floating settings dialog. Set cut type, compensation, lead-in, and quality. Click the Piece summary bar to open piece/machine settings.</li>
             <li><strong>Start hole</strong> — for pockets and non-collar cuts, the auto pierce point is placed from the lead-in direction and entry length. Drag the circle in the viewer or type coordinates in the dialog to override. "Reset to auto" restores auto placement.</li>
             <li><strong>Export</strong> — check the export checkbox on each toolpath you want, then click Export. A zip file with the full five-file bundle is downloaded. Open <code>PARTNAME.MPF</code> on the controller.</li>
             <li><strong>Pierce sheet</strong> — included in the zip as <code>PARTNAME-pierce-holes.txt</code>. Lists every hole with X/Y/diameter. Drill these before loading the job.</li>
@@ -121,7 +121,7 @@
 
             <dt>compensation</dt><dd>punch/die = intent-based (derived from chain direction). left/right = explicit pass-through. Refer to the offset preview dashes; press R to reverse direction and flip the side.</dd>
             <dt>tab (sepCut)</dt><dd>Slug-retention tab length in mm (ID_SEPCUT). 0 disables.</dd>
-            <dt>passes</dt><dd>1–4 cut passes. First pass = rough for pockets; later = finish skim.</dd>
+            <dt>passes</dt><dd>Read-only; derived from the quality preset's technology record. The controller's JE_GenerateCuts writes Main/Trim1/Trim2… records automatically. Pocketing always emits a rough WORK + finish WORK pair.</dd>
             <dt>entry / exit length</dt><dd>Overshoot length past contour entry/exit point in mm (ID_COMMPOINTENTRY / ID_COMMPOINTEXIT).</dd>
 
             <dt>pierce ⌀</dt>
@@ -193,7 +193,7 @@
           <h4>Bundle format notes</h4>
           <ul>
             <li><strong>MPF / NCL / SBR formats</strong> are experimental and unverified against real machine loads. The SBL + ISO are corpus-verified (47 real SBL and 256 ISO files).</li>
-            <li>Multi-pass: the machine generates passes from quality parameters. Each pass is a separate WORK in the SBL referencing the same ISO or separate pass ISOs depending on the cycle.</li>
+            <li>Multi-pass: trim passes (Main/Trim1/Trim2…) are run internally by the controller from the technology record matched by the quality preset — not authored per pass. The SBL emits one WORK per contour for standard cycles. Pockets are the exception: a rough WORK + finish WORK pair is always emitted, with a slug-removal pause between them.</li>
             <li>If a generated SBL doesn't load, compare it with a reference SBL in <code>reference/iso_corpus/*.SBL</code>.</li>
           </ul>
           <h4>Acknowledged unknowns</h4>

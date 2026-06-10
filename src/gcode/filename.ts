@@ -10,7 +10,7 @@
  *   - Extension: always uppercase '.ISO'.
  *   - Stem:      ≤ 8 chars INCLUDING the per-pass digit suffix.
  *                So a toolpath allocated for N passes (N>1) must have a base
- *                stem of ≤ 7 chars, leaving room for the digit (1-4).
+ *                stem of ≤ 7 chars, leaving room for the digit (1-2, pocket pair).
  *   - Dedup:     Resolved AFTER pass-suffixing so the full collision space is
  *                visible.  Resolution: try candidate stem; if any workname it
  *                produces conflicts, truncate and append a numeric suffix until
@@ -120,7 +120,7 @@ export function allocateFilenames(
   let unnamedCount = 0;
 
   for (const t of toolpaths) {
-    const passes = Math.max(1, Math.min(4, t.passes ?? 1));
+    const passes = Math.max(1, t.passes ?? 1);
     const maxStemLen = passes > 1 ? MAX_STEM - 1 : MAX_STEM;
 
     // Compute the initial candidate stem.
