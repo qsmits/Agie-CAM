@@ -34,6 +34,8 @@
       mode: 'perpendicular' | 'tangent' | 'library';
       tangent?: Point;
     };
+    /** Polyline approximating the last sepCut mm of the contour (tab marker). */
+    tabMarker?: Point[] | null;
   } | null;
 
   type ClickModifiers = { shift: boolean; alt: boolean };
@@ -554,6 +556,21 @@
   {/each}
 
   {#each overlays as overlay, ovIdx (ovIdx)}
+    {#if overlay.tabMarker && overlay.tabMarker.length >= 2}
+      <!-- Tab marker: amber polyline showing the last sepCut mm of the contour.
+           Non-interactive, rendered over entity strokes so it's clearly visible. -->
+      {@const tmPts = overlay.tabMarker}
+      <polyline
+        points={tmPts.map((p) => `${tx(p.x)},${ty(p.y)}`).join(' ')}
+        fill="none"
+        stroke="#e0a020"
+        stroke-width="5"
+        opacity="0.9"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        pointer-events="none"
+      ><title>tab (separation cut)</title></polyline>
+    {/if}
     {#if overlay.offsetSegs}
       {#each overlay.offsetSegs as seg, i (i)}
         {#if seg.kind === 'line'}

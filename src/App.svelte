@@ -20,6 +20,7 @@
   import { uiStore } from './stores/ui.svelte';
   import { autoSave } from './io/project';
   import { loadDxfFromText } from './io/load-dxf';
+  import { tabMarkerPolyline } from './chain/tab-marker';
   import type { Entity, Point } from './dxf/types';
 
   let entityColors = $derived.by(() => {
@@ -47,6 +48,8 @@
       mode: 'perpendicular' | 'tangent' | 'library';
       tangent?: Point;
     };
+    /** Polyline approximating the last sepCut mm of the contour (the tab). */
+    tabMarker?: Point[] | null;
   } | null;
 
   /** Start point of an offset segment — the actual wire position there. */
@@ -178,6 +181,16 @@
         };
       }
 
+      // Tab marker: visualise the last sepCut mm of the contour for closed cuts.
+      let tabMarker: Point[] | null = null;
+      if (
+        resolved.kind === 'closed' &&
+        t.cut.sepCut > 0 &&
+        (t.cut.cutType === 'closed_contour' || t.cut.cutType === 'non_collar_contour')
+      ) {
+        tabMarker = tabMarkerPolyline(resolved, t.cut.sepCut);
+      }
+
       out.push({
         toolpathId: t.id,
         color: t.color,
@@ -186,6 +199,7 @@
         offsetSegs,
         pierce,
         leadIn,
+        tabMarker,
       });
     }
 
