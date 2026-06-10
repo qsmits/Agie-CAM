@@ -100,7 +100,9 @@
         {:else}
           <span class="required-tag">required for pockets</span>
         {/if}
-        {#if t.piercePoint}
+        {#if !t.piercePoint}
+          <span class="auto-tag">(auto)</span>
+        {:else}
           <button
             class="link-reset"
             onclick={() => store.setPiercePoint(t!.id, null)}
@@ -108,11 +110,6 @@
           >reset to auto</button>
         {/if}
       </h4>
-      {#if !t.piercePoint && autoPierceDisplay}
-        <p class="hint-line">
-          auto: ({autoPierceDisplay.x.toFixed(3)}, {autoPierceDisplay.y.toFixed(3)}) — drag pierce circle or type below to override
-        </p>
-      {/if}
       <div class="row">
         <label class="field narrow" title="Drilled diameter of the starter hole (mm).">
           <span class="lbl">diameter</span>
@@ -127,12 +124,16 @@
           <span class="lbl">X</span>
           <input
             type="number" step="0.001"
-            value={t.piercePoint?.x ?? ''}
+            value={t.piercePoint !== null
+              ? t.piercePoint.x
+              : autoPierceDisplay !== null
+                ? Math.round(autoPierceDisplay.x * 1000) / 1000
+                : ''}
             onchange={(e) => {
               const raw = (e.currentTarget as HTMLInputElement).value.trim();
               if (raw === '') { store.setPiercePoint(t!.id, null); return; }
               const x = Number(raw);
-              const y = t!.piercePoint?.y ?? 0;
+              const y = t!.piercePoint?.y ?? autoPierceDisplay?.y ?? 0;
               if (Number.isFinite(x)) store.setPiercePoint(t!.id, { x, y });
             }}
           />
@@ -141,12 +142,16 @@
           <span class="lbl">Y</span>
           <input
             type="number" step="0.001"
-            value={t.piercePoint?.y ?? ''}
+            value={t.piercePoint !== null
+              ? t.piercePoint.y
+              : autoPierceDisplay !== null
+                ? Math.round(autoPierceDisplay.y * 1000) / 1000
+                : ''}
             onchange={(e) => {
               const raw = (e.currentTarget as HTMLInputElement).value.trim();
               if (raw === '') { store.setPiercePoint(t!.id, null); return; }
               const y = Number(raw);
-              const x = t!.piercePoint?.x ?? 0;
+              const x = t!.piercePoint?.x ?? autoPierceDisplay?.x ?? 0;
               if (Number.isFinite(y)) store.setPiercePoint(t!.id, { x, y });
             }}
           />
@@ -260,6 +265,7 @@
   }
   .optional-tag { color: #888; background: #f0f0f0; }
   .required-tag { color: #b85510; background: #fff3e8; }
+  .auto-tag { color: #999; text-transform: none; letter-spacing: 0; font-weight: 400; font-size: 0.65rem; }
   .row { display: flex; gap: 0.5rem; align-items: flex-end; margin-bottom: 0.35rem; }
   .field { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 0.15rem; }
   .field.narrow { flex: 0 0 8rem; max-width: 8rem; }
@@ -271,7 +277,6 @@
   .fixed-value { font-size: 0.85rem; padding: 0.2rem 0.35rem; background: #f4f4f4; border: 1px solid #ddd; border-radius: 3px; color: #555; font-style: italic; }
   .flags { display: flex; gap: 1rem; margin-top: 0.4rem; }
   .flag { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.8rem; color: #333; cursor: pointer; }
-  .hint-line { font-size: 0.7rem; color: #999; margin: 0 0 0.4rem; font-style: italic; }
-  .link-reset { background: none; border: none; padding: 0; color: #b85510; font-size: 0.7rem; text-transform: none; letter-spacing: 0; cursor: pointer; font-weight: 500; text-decoration: underline; }
+.link-reset { background: none; border: none; padding: 0; color: #b85510; font-size: 0.7rem; text-transform: none; letter-spacing: 0; cursor: pointer; font-weight: 500; text-decoration: underline; }
   .link-reset:hover { color: #8b3d0a; }
 </style>
