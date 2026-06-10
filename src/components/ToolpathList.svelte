@@ -40,12 +40,14 @@
       {@const isFirst = i === 0}
       {@const isLast = i === store.toolpaths.length - 1}
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+      <!-- svelte-ignore a11y_click_events_have_key_events -->
       <li
         class="card"
         class:active={store.activeId === t.id}
         style="--card-color: {t.color}"
         onclick={() => store.activeId = t.id}
         ondblclick={() => { store.activeId = t.id; uiStore.openToolpath(t.id); }}
+        onkeydown={(e) => { if (e.key === 'Enter') store.activeId = t.id; }}
       >
         <!-- Top row: edit · color · radio · export · name · reorder · delete -->
         <div class="head">

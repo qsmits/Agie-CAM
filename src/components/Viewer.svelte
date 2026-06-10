@@ -24,7 +24,7 @@
     issuePoint?: Point;         // rendered as a red X when set
     snapSource?: Point;         // rendered as a yellow ring when set
     offsetSegs?: OffsetSeg[];   // dashed wire-cut preview path
-    pierce?: { point: Point; diameter: number; isOffContour: boolean };
+    pierce?: { point: Point; diameter: number; isOffContour: boolean; autoPoint?: Point | null };
     /** Lead-in approximation from pierce to chain start.  When `mode` is
      *  'tangent' AND `tangent` (unit direction at chain start) is supplied,
      *  we render an arc that arrives at `to` along `tangent`.  Otherwise a
@@ -144,6 +144,7 @@
   // Pierce drag handle state.
   let pierceDragging = $state(false);
   let pierceSnapActive = $state(false);
+  let pierceLivePos = $state<Point | null>(null);
   let pierceDragOverlay: typeof overlays[number] | null = null;
   const PIERCE_SNAP_PX = 8; // screen-px snap threshold
 
@@ -198,6 +199,7 @@
     if (rect) cursorWorld = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
     if (pierceDragging && pierceDragOverlay?.pierce) {
       if (rect) {
+        const cursorW = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
         // Check snap to auto position (compare in screen space).
         const auto = pierceDragOverlay.pierce.autoPoint;
         if (auto) {
@@ -205,9 +207,12 @@
           const asy = ty(auto.y);
           const dsx = e.clientX - rect.left - asx;
           const dsy = e.clientY - rect.top  - asy;
-          pierceSnapActive = Math.hypot(dsx, dsy) <= PIERCE_SNAP_PX;
+          const snapping = Math.hypot(dsx, dsy) <= PIERCE_SNAP_PX;
+          pierceSnapActive = snapping;
+          pierceLivePos = snapping ? { x: auto.x, y: auto.y } : cursorW;
         } else {
           pierceSnapActive = false;
+          pierceLivePos = cursorW;
         }
       }
       return; // don't pan while pierce-dragging
@@ -221,11 +226,13 @@
       if (pierceSnapActive) {
         onPierceSet?.(null); // snap → auto
       } else {
-        if (cursorWorld) onPierceSet?.(cursorWorld);
+        const finalPos = pierceLivePos ?? cursorWorld;
+        if (finalPos) onPierceSet?.(finalPos);
       }
       pierceDragging = false;
       pierceDragOverlay = null;
       pierceSnapActive = false;
+      pierceLivePos = null;
     }
     dragging = false;
   }
@@ -668,8 +675,9 @@
     {/if}
     {#if overlay.pierce}
       {@const isActive = overlay.toolpathId === activeToolpathId}
-      {@const px = tx(overlay.pierce.point.x)}
-      {@const py = ty(overlay.pierce.point.y)}
+      {@const livePoint = isActive && pierceDragging && pierceLivePos ? pierceLivePos : overlay.pierce.point}
+      {@const px = tx(livePoint.x)}
+      {@const py = ty(livePoint.y)}
       {@const pr = Math.max(3, scale * overlay.pierce.diameter / 2)}
       <!-- Ghost circle at auto position when pierce is manually overridden -->
       {#if overlay.pierce.autoPoint && isActive}
