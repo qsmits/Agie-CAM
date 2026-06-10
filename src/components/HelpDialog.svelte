@@ -41,6 +41,7 @@
               <tr><td><kbd>drag</kbd> background</td><td>Pan view</td></tr>
               <tr><td><kbd>wheel</kbd></td><td>Zoom</td></tr>
               <tr><td><kbd>drag</kbd> pierce circle</td><td>Set manual pierce location; drag near auto position to snap back</td></tr>
+              <tr><td><kbd>drag</kbd> start dot</td><td>Slide cut start (and tab) along the closed contour; snaps to entity endpoints</td></tr>
             </tbody>
           </table>
           <h4>Keyboard shortcuts</h4>

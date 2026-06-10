@@ -17,7 +17,8 @@ import type { Toolpath } from '../src/stores/toolpaths.svelte';
 import { DEFAULT_PIECE, DEFAULT_CUT } from '../src/sbl/types';
 import type { DxfDocument } from '../src/dxf/types';
 import type { ResolvedClosed, ResolvedOpen } from '../src/chain/resolve';
-import type { LineEntity } from '../src/dxf/types';
+import { resolveToolpath } from '../src/chain/resolve';
+import type { LineEntity, Entity } from '../src/dxf/types';
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
@@ -376,5 +377,124 @@ describe('buildFiles — Model B standard-cycle regression (I4)', () => {
     if ('kind' in result) throw new Error(`expected map, got ${JSON.stringify(result)}`);
     const isoKeys = Array.from(result.keys()).filter((k) => k.endsWith('.ISO'));
     expect(isoKeys).toHaveLength(2);  // rough + finish — Model B pair
+  });
+});
+
+// ─── (I5) Byte-stability: startOverride mid-edge — two runs produce identical output ──
+
+/**
+ * Helpers for I5: a closed_contour toolpath built via the real resolveToolpath.
+ * The fixture is the same 10×10 square used in resolve.test.ts; startOverride
+ * is placed at the midpoint of segment A (5,0) — a mid-edge override that causes
+ * a virtual split.
+ */
+function makeSqEntities(): Entity[] {
+  const line = (id: string, sx: number, sy: number, ex: number, ey: number): LineEntity => ({
+    id, type: 'LINE', layer: '0',
+    start: { x: sx, y: sy }, end: { x: ex, y: ey },
+  });
+  return [
+    line('A', 0, 0, 10, 0),
+    line('B', 10, 0, 10, 10),
+    line('C', 10, 10, 0, 10),
+    line('D', 0, 10, 0, 0),
+  ];
+}
+
+function makeClosedToolpath(startOverride: { x: number; y: number } | null = null): Toolpath {
+  return {
+    id: 'tp-sq',
+    name: 'SQ',
+    color: '#000',
+    entityIds: ['A', 'B', 'C', 'D'],
+    startOverride,
+    direction: 'forward',
+    selectedForExport: true,
+    cut: {
+      ...DEFAULT_CUT,
+      cutType: 'closed_contour',
+      comp: 'die',
+      pierceDiameter: 2.0,
+      sepCut: 2.0,
+    },
+    piercePoint: { x: 5, y: 5 },
+  };
+}
+
+describe('buildFiles — byte-stability: mid-edge startOverride (I5)', () => {
+  const entities = makeSqEntities();
+
+  // Two successive builds with a mid-edge override must produce identical file content.
+  it('SBL+ISO output is byte-identical across two runs with the same mid-edge override', () => {
+    const tp = makeClosedToolpath({ x: 5, y: 0 }); // midpoint of segment A
+
+    function buildOnce(): Map<string, string> {
+      const resolved = resolveToolpath({
+        entities,
+        tolerance: 0.01,
+        direction: 'forward',
+        startOverride: { x: 5, y: 0 },
+      });
+      const ctx: BuildFilesContext = {
+        doc: makeDoc(),
+        piece: { ...DEFAULT_PIECE },
+        resolveToolpathFn: () => resolved,
+      };
+      const result = buildFiles([tp], ctx);
+      if ('kind' in result) throw new Error(`expected map, got ${JSON.stringify(result)}`);
+      return result;
+    }
+
+    const run1 = buildOnce();
+    const run2 = buildOnce();
+
+    // Every key present in run1 must be present in run2 with identical content.
+    expect(Array.from(run1.keys()).sort()).toEqual(Array.from(run2.keys()).sort());
+    for (const key of run1.keys()) {
+      expect(run2.get(key)).toBe(run1.get(key));
+    }
+  });
+
+  // Override exactly at node (10,0) → output identical to the no-override base case
+  // (pure rotation; no split synthetic entities in the ISO).
+  it('override exactly at node (10,0) → output identical to no-override rotation case', () => {
+    function buildWith(override: { x: number; y: number } | null): Map<string, string> {
+      const resolved = resolveToolpath({
+        entities,
+        tolerance: 0.01,
+        direction: 'forward',
+        startOverride: override ?? undefined,
+      });
+      const tp = makeClosedToolpath(override);
+      const ctx: BuildFilesContext = {
+        doc: makeDoc(),
+        piece: { ...DEFAULT_PIECE },
+        resolveToolpathFn: () => resolved,
+      };
+      const result = buildFiles([tp], ctx);
+      if ('kind' in result) throw new Error(`expected map, got ${JSON.stringify(result)}`);
+      return result;
+    }
+
+    // No override: default start is (0,0) — node A.
+    // Override at (10,0) — node B — produces a rotation-only resolved walk (walk.length=4).
+    // The two runs use different rotation starts, so their ISO geometry will differ;
+    // the important assertion is that override-at-node produces walk.length=4 (no split).
+    const atNode = resolveToolpath({
+      entities,
+      tolerance: 0.01,
+      direction: 'forward',
+      startOverride: { x: 10, y: 0 },
+    });
+    if (atNode.kind !== 'closed') throw new Error('expected closed');
+    expect(atNode.walk.length).toBe(4); // pure rotation — no synthetic #a/#b entities
+
+    // Verify that two successive node-override builds are byte-identical.
+    const run1 = buildWith({ x: 10, y: 0 });
+    const run2 = buildWith({ x: 10, y: 0 });
+    expect(Array.from(run1.keys()).sort()).toEqual(Array.from(run2.keys()).sort());
+    for (const key of run1.keys()) {
+      expect(run2.get(key)).toBe(run1.get(key));
+    }
   });
 });

@@ -150,7 +150,7 @@ describe('resolveToolpath — closed chain with virtual split', () => {
     expect(oriOrig).not.toBeNull();
     expect(oriSplit).not.toBeNull();
     expect(oriSplit!.ccw).toBe(oriOrig!.ccw);
-    expect(Math.abs(oriSplit!.area)).toBeCloseTo(Math.abs(oriOrig!.area), 3);
+    expect(Math.abs(oriSplit!.area)).toBeCloseTo(Math.abs(oriOrig!.area), 9);
   });
 
   it('override within 1e-6 mm of a node → pure rotation, walk.length = 4 (no split)', () => {

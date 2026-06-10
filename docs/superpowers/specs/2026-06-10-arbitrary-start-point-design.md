@@ -1,7 +1,7 @@
 # Arbitrary Start Point (drag the start dot) — Design Spec
 
 Date: 2026-06-10
-Status: approved (brainstorm; user waived spec review gate)
+Status: implemented on branch start-point (T1–T6)
 Motivation: on this controller the separation-cut tab always sits immediately
 before the contour start point, so tab placement = start placement. Start
 placement is currently quantized to entity endpoints (resolve.ts snaps the

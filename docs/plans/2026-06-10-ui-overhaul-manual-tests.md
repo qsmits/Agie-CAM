@@ -91,3 +91,15 @@ Run these tests after `npm test`, `npx tsc --noEmit`, and `npm run build` all pa
 
 40. Export a file with auto-pierced pocket toolpath. **Expected:** export completes without error; operator drilling sheet lists correct auto pierce coordinates.
 41. Set a manual pierce point, then export. **Expected:** SBL contains the manually set pierce coordinates; drilling sheet reflects the manual position.
+
+---
+
+## 10. Start-point drag (feature: arbitrary start point)
+
+42. **Drag starts:** Click-and-hold the filled start dot of the active (colored) toolpath. **Expected:** cursor changes to `grab`; the dot follows the cursor across the canvas.
+43. **Snap to nodes:** Drag near a candidate hollow dot (entity endpoint) within ~8 screen pixels. **Expected:** dot snaps to that endpoint. Release → start dot stays at the node; direction arrow and tab marker update.
+44. **Mid-contour placement:** Drag to a location that is NOT on an entity endpoint and release. **Expected:** start dot moves to the committed world position; direction arrow, tab marker, and lead-in all update to reflect the new chain start.
+45. **Lone circle:** Assign a CIRCLE entity as a toolpath. Drag the start dot around the circle. **Expected:** on release, the angle is re-derived from the committed position and all overlays update.
+46. **Open chain:** Start dot for an open chain is NOT draggable (pointer-events: none, cursor: default). **Expected:** click-to-jump on the two endpoint candidates still works; no drag handle is shown.
+47. **Inactive toolpath:** Start dot for a non-active toolpath is NOT draggable. **Expected:** pointer-events: none; hovering shows default cursor.
+48. **Pan still works:** Drag on empty background while a closed toolpath is active. **Expected:** canvas pans normally; start-dot drag does not trigger pan (`stopPropagation` in the dot's `onpointerdown` prevents it).
