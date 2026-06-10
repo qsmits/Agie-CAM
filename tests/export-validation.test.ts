@@ -638,3 +638,45 @@ describe('constants — MAX_PASSES and MAX_SUFFIX_VARIANTS', () => {
     expect(MAX_SUFFIX_VARIANTS).toBe(99);
   });
 });
+
+// ---------------------------------------------------------------------------
+// A10: pocket + sepCut > 0 blocked (no corpus instance; pocket-finish has no exit point)
+// ---------------------------------------------------------------------------
+
+describe('validateToolpathExport — pocket sepCut gate (A10)', () => {
+  it('pocket with sepCut > 0 is rejected at export gate', () => {
+    const t = toolpath({
+      cut: { ...baseCut, cutType: 'pocketing', sepCut: 2.0 },
+      piercePoint: { x: 5, y: 5 },
+    });
+    const errors = validateToolpathExport(t, squareResolved(), t.piercePoint!);
+    expect(errors.some((e) => e.includes('separation cut'))).toBe(true);
+  });
+
+  it('pocket with sepCut = 0 is not rejected by the sepCut gate', () => {
+    const t = toolpath({
+      cut: { ...baseCut, cutType: 'pocketing', sepCut: 0 },
+      piercePoint: { x: 5, y: 5 },
+    });
+    const errors = validateToolpathExport(t, squareResolved(), t.piercePoint!);
+    expect(errors.filter((e) => e.includes('separation cut'))).toHaveLength(0);
+  });
+
+  it('non-collar with sepCut > 0 is NOT rejected — corpus confirms this is valid', () => {
+    const t = toolpath({
+      cut: { ...baseCut, cutType: 'non_collar_contour', comp: 'punch' as const, sepCut: 1.0 },
+      piercePoint: { x: -5, y: 5 },
+    });
+    const errors = validateToolpathExport(t, squareResolved(), t.piercePoint!);
+    expect(errors.filter((e) => e.includes('separation cut'))).toHaveLength(0);
+  });
+
+  it('open-contour with sepCut > 0 is NOT rejected — emitter guarantees exit point', () => {
+    const t = toolpath({
+      cut: { ...baseCut, cutType: 'open_contour', comp: 'left' as const, sepCut: 2.0 },
+      piercePoint: { x: 5, y: 5 },
+    });
+    const errors = validateToolpathExport(t, openResolved(), t.piercePoint!);
+    expect(errors.filter((e) => e.includes('separation cut'))).toHaveLength(0);
+  });
+});

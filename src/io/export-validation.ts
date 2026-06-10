@@ -317,6 +317,18 @@ export function validateToolpathExport(
     if (resolved.kind !== 'closed') {
       errors.push('pocket cuts require a closed contour');
     }
+    // A10: pocket + sepCut > 0.
+    // Pocket cycles use either the entry_exit scheme (rough) or single-stp scheme (finish).
+    // The corpus has no pocketing jobs with non-zero ID_SEPCUT; pocket-finish has no exit
+    // point, so controller error 442 ("EXITPNT missing") would fire.  Block at the export
+    // gate rather than emit a file the controller will refuse.
+    if (Number.isFinite(cut.sepCut) && cut.sepCut > 0) {
+      errors.push(
+        `separation cut (tab ${cut.sepCut} mm) is not supported for pocket cuts — ` +
+        'the controller requires an exit point (error 442) which the pocket-finish cycle ' +
+        'cannot provide. Set tab to 0 for pockets, or switch to open contour.',
+      );
+    }
     if (!isDegenerate) {
       // null piercePoint = auto-placed from lead-in (T2 semantic change).
       // Always validate position using the resolved pierce point.
