@@ -6,7 +6,6 @@ import { emitSbl } from '../sbl/emit';
 import { emitMpf, emitNcl, emitSbr } from '../sbl/bundle';
 import { generatePierceSheet, type PierceEntry } from './pierce-sheet';
 import type { SblJob, PieceSetup } from '../sbl/types';
-import { MAX_PASSES } from '../sbl/types';
 import { validatePieceSetup, validateToolpathExport, validateCrossToolpaths, type ExportValidationError } from './export-validation';
 import type { Toolpath } from '../stores/toolpaths.svelte';
 import { toolpathsStore } from '../stores/toolpaths.svelte';
@@ -57,11 +56,9 @@ export function buildFiles(
     ...validateCrossToolpaths(toolpaths, piece),
   ];
 
-  // Allocate all per-pass filenames upfront so we can detect collisions early.
+  // Allocate per-contour filenames upfront so we can detect collisions early.
+  // Model B: standard cycles emit 1 ISO per toolpath; pocketing emits 2 (rough + finish).
   // Throws if any collision is unresolvable within 8.3 limits.
-  // The Math.max(1, Math.min(MAX_PASSES, ...)) clamp is ONLY for filename allocation
-  // stability — out-of-range passes is rejected by validateToolpathExport before any
-  // file is emitted; this is not a business-logic clamp.
   let allPassFilenames: ReturnType<typeof allocateFilenames>;
   try {
     allPassFilenames = allocateFilenames(
@@ -69,7 +66,9 @@ export function buildFiles(
       toolpaths.map((t) => ({
         id: t.id,
         name: t.name,
-        passes: Math.max(1, Math.min(MAX_PASSES, t.cut.passes || 1)),
+        // Model B pass count: pocketing always 2 (rough+finish pair, corpus-verified);
+        // all other types always 1.  Stored t.cut.passes is ignored for emission.
+        passes: t.cut.cutType === 'pocketing' ? 2 : 1,
       })),
     );
   } catch (e) {
@@ -118,8 +117,14 @@ export function buildFiles(
       profile,
     });
 
-    // passes is validated by validateToolpathExport — use as-is (already in 1..MAX_PASSES).
-    const passes = t.cut.passes;
+    // Model B: pass count is derived from the machine's technology record at run-time.
+    // Standard cycles (open, closed, non-collar) emit ONE WORK per toolpath regardless
+    // of any stored t.cut.passes value.  Pocketing always emits exactly TWO WORKs
+    // (rough c_pocketing1 + finish c_pocketing2), which is the only pair the corpus
+    // ever shows.  Corpus census: 47 SBLs, zero standard-cycle duplicate-geometry WORKs;
+    // zero pockets with a single WORK or more than two WORKs.
+    const isPocketing = t.cut.cutType === 'pocketing';
+    const emitPasses = isPocketing ? 2 : 1; // always 1 or 2 — never driven by t.cut.passes
 
     // Arc-aware orientation: always computed for closed chains, never for open
     // (open chains use explicit left/right comp, not punch/die which needs ccw).
@@ -147,7 +152,7 @@ export function buildFiles(
     const displayName = t.name || t.id;
     let pierceEntryAdded = false;
 
-    for (let pi = 1; pi <= passes; pi++) {
+    for (let pi = 1; pi <= emitPasses; pi++) {
       // Look up the pre-allocated workname for this toolpath + passIndex.
       const passEntry = allPassFilenames.find((p) => p.id === t.id && p.passIndex === pi);
       if (!passEntry) {
@@ -174,11 +179,11 @@ export function buildFiles(
         startPoint: piercePoint,
         ccw,
         passIndex: pi,
-        passOf: passes,
+        passOf: emitPasses,
       });
 
       // Pierce sheet: one entry per physical pierce hole (= first pass only).
-      // Multi-pass uses the same hole for every pass.
+      // Both ISO files for a pocket use the same drill hole.
       if (!pierceEntryAdded) {
         pierceEntries.push({
           job: {
@@ -187,7 +192,7 @@ export function buildFiles(
             startPoint: piercePoint,
             ccw,
             passIndex: pi,
-            passOf: passes,
+            passOf: emitPasses,
           },
           displayName,
         });

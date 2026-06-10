@@ -128,8 +128,8 @@
               {/if}
             </div>
 
-            <!-- Pass child rows -->
-            {#each passRowLabels(t.cut.cutType, t.cut.passes) as label, pi (pi)}
+            <!-- Pass child rows — Model B: count derived from cut type, not from stored passes -->
+            {#each passRowLabels(t.cut.cutType) as label, pi (pi)}
               <div
                 class="pass-row"
                 role="button"

@@ -1095,3 +1095,67 @@ describe('Startpoint POSX/POSY minimal-decimal format (FIX 3)', () => {
     expect(s).not.toContain('stp2",ID_POSX,"-3.000"');
   });
 });
+
+// ── Model B regression pins ────────────────────────────────────────────────────
+// Corpus evidence (2026-06-10): 215517.SBL (ONE WORK, Ra 0.04, REVCUT T, sepcut 0.5)
+// + JOBRWIN4.JOB (TWO S-records: Main tech 245 + Trim1 tech 155).
+// Pass count comes from the tech record written by JE_GenerateCuts ASAGIE, not
+// from the number of WORKs in the SBL.  Census of 47 corpus SBLs: ZERO
+// standard-cycle (non-pocket) jobs with duplicate WORKs over the same geometry.
+//
+// These tests verify that the emitter layer (emitSbl) correctly handles
+// passIndex/passOf from the caller.  Model B is enforced at buildFiles level:
+// standard cycles pass passIndex=1/passOf=1; pocketing passes passIndex=1..2/passOf=2.
+
+describe('Model B regression: SblJob passIndex=1/passOf=1 for standard cycles', () => {
+  it('closed_contour with stored passes=3: single SblJob (passIndex=1/passOf=1) emits exactly ONE Sub', () => {
+    // buildFiles passes ONE SblJob for standard cycles regardless of t.cut.passes.
+    // The emitter receives passIndex=1, passOf=1 — confirming a single WORK.
+    const s = emitSbl(piece, [{
+      ...job1,
+      cut: { ...job1.cut, cutType: 'closed_contour', comp: 'die', passes: 3 },
+      ccw: true,
+      passIndex: 1,
+      passOf: 1,
+    }]);
+    // Only one Sub emitted — no Sub2
+    expect(s).toContain('sub Sub1');
+    expect(s).not.toContain('sub Sub2');
+    // No pocket SORTOF (standard cycle)
+    expect(s).not.toContain('ID_SORTOF');
+    // CLOSED CONTOUR cycle label
+    expect(s).toContain('CLOSED CONTOUR cycle');
+  });
+
+  it('open_contour with stored passes=4: single SblJob emits ONE Sub with no SORTOF', () => {
+    const s = emitSbl(piece, [{
+      ...job1,
+      cut: { ...job1.cut, cutType: 'open_contour', comp: 'left', passes: 4 },
+      passIndex: 1,
+      passOf: 1,
+    }]);
+    expect(s).toContain('sub Sub1');
+    expect(s).not.toContain('sub Sub2');
+    expect(s).not.toContain('ID_SORTOF');
+  });
+
+  it('pocketing always emits exactly TWO SblJobs (rough + finish pair) — corpus-verified', () => {
+    // buildFiles always calls emitSbl with 2 jobs for pocketing:
+    //   job1: passIndex=1, passOf=2 → c_pocketing1 (rough)
+    //   job2: passIndex=2, passOf=2 → c_pocketing2 (finish)
+    // This is the only pocket pattern in the 47-file corpus.
+    const rough: SblJob = {
+      workName: 'POCKET1',
+      cut: { ...job1.cut, cutType: 'pocketing', comp: 'die' },
+      startPoint: { x: 0, y: 0 }, ccw: true,
+      passIndex: 1, passOf: 2,
+    };
+    const finish: SblJob = { ...rough, workName: 'POCKET2', passIndex: 2 };
+    const s = emitSbl(piece, [rough, finish]);
+    expect(s).toContain('sub Sub1');
+    expect(s).toContain('sub Sub2');
+    expect(s).not.toContain('sub Sub3');
+    expect(s).toContain('ID_SORTOF,c_pocketing1,');
+    expect(s).toContain('ID_SORTOF,c_pocketing2,');
+  });
+});

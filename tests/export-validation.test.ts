@@ -211,36 +211,29 @@ describe('validateToolpathExport — library mode rejection (A2)', () => {
 // ---------------------------------------------------------------------------
 
 describe('validateToolpathExport — CutSetup numeric validation (A3)', () => {
-  it('rejects passes = 0', () => {
-    const t = toolpath({ cut: { ...baseCut, passes: 0 } });
+  // Model B (2026-06-10): passes field is DEPRECATED and no longer validates.
+  // Stored passes > 1 from older projects do NOT produce an error — the value
+  // is harmless because emission is now driven by cutType, not passes.
+  it('stored passes = 3 does NOT produce a validation error (Model B regression pin)', () => {
+    // Pre-fix behaviour would reject passes=3 for a standard cycle.
+    // Post-fix: passes field is ignored during export; no error.
+    // Corpus evidence: 215517.SBL (ONE WORK, Ra 0.04) + JOBRWIN4.JOB (TWO S-records);
+    // pass count comes from the tech record, not from the SBL WORK count.
+    const t = toolpath({ cut: { ...baseCut, passes: 3 } });
     const errors = validateToolpathExport(t, squareResolved(), t.piercePoint!);
-    expect(errors.some((e) => e.includes('passes must be an integer between 1 and 4'))).toBe(true);
+    expect(errors.filter((e) => e.includes('passes'))).toEqual([]);
   });
 
-  it('rejects passes = 5 (above MAX_PASSES)', () => {
-    const t = toolpath({ cut: { ...baseCut, passes: 5 } });
-    const errors = validateToolpathExport(t, squareResolved(), t.piercePoint!);
-    expect(errors.some((e) => e.includes('passes must be an integer between 1 and 4'))).toBe(true);
-  });
-
-  it('rejects passes = 1.5 (non-integer)', () => {
-    const t = toolpath({ cut: { ...baseCut, passes: 1.5 } });
-    const errors = validateToolpathExport(t, squareResolved(), t.piercePoint!);
-    expect(errors.some((e) => e.includes('passes must be an integer'))).toBe(true);
-  });
-
-  it('rejects passes = NaN (cleared UI field)', () => {
+  it('stored passes = NaN is harmless — no validation error (passes field deprecated)', () => {
     const t = toolpath({ cut: { ...baseCut, passes: NaN } });
     const errors = validateToolpathExport(t, squareResolved(), t.piercePoint!);
-    expect(errors.some((e) => e.includes('passes must be an integer'))).toBe(true);
+    expect(errors.filter((e) => e.includes('passes'))).toEqual([]);
   });
 
-  it('accepts passes = 1..4', () => {
-    for (const p of [1, 2, 3, 4]) {
-      const t = toolpath({ cut: { ...baseCut, passes: p } });
-      const errors = validateToolpathExport(t, squareResolved(), t.piercePoint!);
-      expect(errors.filter((e) => e.includes('passes'))).toEqual([]);
-    }
+  it('stored passes = 0 is harmless — no validation error (field is ignored)', () => {
+    const t = toolpath({ cut: { ...baseCut, passes: 0 } });
+    const errors = validateToolpathExport(t, squareResolved(), t.piercePoint!);
+    expect(errors.filter((e) => e.includes('passes'))).toEqual([]);
   });
 
   it('rejects negative sepCut', () => {

@@ -2,7 +2,6 @@ import type { Point } from '../dxf/types';
 import { distance, pointOnCircle } from '../chain/geometry';
 import type { ResolvedClosed, ResolvedStep, ResolvedToolpath } from '../chain/resolve';
 import type { PieceSetup } from '../sbl/types';
-import { MAX_PASSES } from '../sbl/types';
 import type { Toolpath } from '../stores/toolpaths.svelte';
 import {
   AGIE_JOBED_LIMITS,
@@ -163,13 +162,11 @@ export function validateToolpathExport(
   // --- A3: CutSetup numeric validation ---
   const cut = toolpath.cut;
 
-  // passes: must be integer in 1..MAX_PASSES (error, not silent clamp).
-  if (!Number.isFinite(cut.passes) || !Number.isInteger(cut.passes) || cut.passes < 1 || cut.passes > MAX_PASSES) {
-    errors.push(
-      `passes must be an integer between 1 and ${MAX_PASSES} — ` +
-      `got ${cut.passes}. Clear the field and re-enter a valid value.`,
-    );
-  }
+  // passes: Model B — field is DEPRECATED and no longer drives emission.
+  // The SBL emits one WORK per standard-cycle toolpath; pocketing always
+  // emits the corpus pair (rough + finish).  Stored passes values from
+  // older project files are harmless and do NOT produce an error here.
+  // (No validation needed — the value is ignored during export.)
 
   // sepCut: must be finite and non-negative.
   if (!Number.isFinite(cut.sepCut) || cut.sepCut < 0) {

@@ -12,6 +12,18 @@
   import { resolvedWalkOrientation } from '../chain/orientation';
   import { defaultSepCutForCutType } from '../sbl/tab-defaults';
 
+  /**
+   * Extract the pass-count portion of a quality preset hint string.
+   * QUALITY_PRESETS hints are like "4 passes · heights 15–80mm (Berco) / …".
+   * Returns the leading "N passes" fragment, or null if not found.
+   */
+  function presetPassHint(qualityName: string): string | null {
+    const preset = QUALITY_PRESETS[qualityName];
+    if (!preset?.hint) return null;
+    const m = preset.hint.match(/^([^·]+)/);
+    return m ? m[1].trim() : null;
+  }
+
   /** ID of the toolpath this instance displays. */
   let { toolpathId }: { toolpathId: string } = $props();
 
@@ -94,10 +106,14 @@
             <span class="unit">mm</span>
           </span>
         </label>
-        <label class="field narrow" title="Number of cut passes (1-4). First pass = rough, later = finish for pockets.">
+        <div class="field narrow" title="Pass count is determined by the machine's technology record (matched from the quality preset). The SBL emits one WORK per standard-cycle contour; pocketing always emits rough + finish. Trims are written by JE_GenerateCuts ASAGIE.">
           <span class="lbl">passes</span>
-          <input type="number" step="1" min="1" max="4" bind:value={t.cut.passes} />
-        </label>
+          {#if presetPassHint(t.cut.quality.name)}
+            <span class="fixed-value passes-info">{presetPassHint(t.cut.quality.name)} · from tech record</span>
+          {:else}
+            <span class="fixed-value passes-info">from tech record (custom quality)</span>
+          {/if}
+        </div>
       </div>
     </section>
 
@@ -275,6 +291,7 @@
   .with-unit input { flex: 1; }
   .unit { font-size: 0.75rem; color: #888; }
   .fixed-value { font-size: 0.85rem; padding: 0.2rem 0.35rem; background: #f4f4f4; border: 1px solid #ddd; border-radius: 3px; color: #555; font-style: italic; }
+  .passes-info { font-size: 0.75rem; color: #777; }
   .quality-note { margin: 0.4rem 0 0; font-size: 0.68rem; color: #aaa; line-height: 1.3; }
 .link-reset { background: none; border: none; padding: 0; color: #b85510; font-size: 0.7rem; text-transform: none; letter-spacing: 0; cursor: pointer; font-weight: 500; text-decoration: underline; }
   .link-reset:hover { color: #8b3d0a; }

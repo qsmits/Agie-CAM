@@ -258,7 +258,9 @@ describe('buildFiles — pierce sheet shows base toolpath name (I3)', () => {
     expect(pierceSheet).toContain('mycut');
   });
 
-  it('multi-pass: pierce sheet shows base name (not FOO1, FOO2), one hole entry', () => {
+  it('open_contour with stored passes=2: Model B emits one ISO, pierce sheet has 1 hole', () => {
+    // Model B: stored passes field is ignored. open_contour always emits 1 WORK.
+    // The old "multi-pass" test name is updated to reflect the correct semantics.
     const tp = makeOpenToolpath({
       id: 'tp1',
       name: 'foo',
@@ -271,10 +273,118 @@ describe('buildFiles — pierce sheet shows base toolpath name (I3)', () => {
     };
     const result = buildFiles([tp], ctx);
     if ('kind' in result) throw new Error(`expected map, got ${JSON.stringify(result)}`);
+    // Model B: exactly one ISO file emitted for open_contour (passes ignored)
+    const isoKeys = Array.from(result.keys()).filter((k) => k.endsWith('.ISO'));
+    expect(isoKeys).toHaveLength(1);
     const pierceSheet = result.get(`${DEFAULT_PIECE.partName}-pierce-holes.txt`) ?? '';
-    // Pierce sheet should have exactly ONE entry (same hole for both passes)
+    // One hole (single WORK)
     expect(pierceSheet).toContain('Total holes: 1');
-    // The display name 'foo' should appear, not the pass-suffixed 'FOO1'
+    // Display name 'foo' appears
     expect(pierceSheet).toContain('foo');
+  });
+});
+
+// ─── (I4) Model B: standard cycle with stored passes=3 emits exactly 1 ISO ───
+
+describe('buildFiles — Model B standard-cycle regression (I4)', () => {
+  it('closed_contour with stored passes=3 emits exactly ONE ISO file', () => {
+    // Corpus evidence: 215517.SBL (ONE WORK, Ra 0.04) + JOBRWIN4.JOB (TWO S-records).
+    // Pass count comes from the tech record, not from the SBL WORK count.
+    // Pre-fix: passes=3 would emit 3 ISOs and 3 SblJobs (triple-cut — dangerous!).
+    // Post-fix: exactly 1 ISO regardless of stored passes.
+    function makeClosedResolved(): ResolvedClosed {
+      const p0 = { x: 0, y: 0 };
+      const p1 = { x: 10, y: 0 };
+      const p2 = { x: 10, y: 10 };
+      const p3 = { x: 0, y: 10 };
+      const line = (id: string, s: typeof p0, e: typeof p0): LineEntity => ({ id, type: 'LINE', layer: '0', start: s, end: e });
+      return {
+        kind: 'closed',
+        walk: [
+          { entity: line('a', p0, p1), reversed: false },
+          { entity: line('b', p1, p2), reversed: false },
+          { entity: line('c', p2, p3), reversed: false },
+          { entity: line('d', p3, p0), reversed: false },
+        ],
+        startPoint: p0,
+        nodePoints: [p0, p1, p2, p3],
+      };
+    }
+    const tp: Toolpath = {
+      id: 'tp-die',
+      name: 'DIE',
+      color: '#000',
+      entityIds: ['a', 'b', 'c', 'd'],
+      startOverride: null,
+      direction: 'forward',
+      selectedForExport: true,
+      cut: {
+        ...DEFAULT_CUT,
+        cutType: 'closed_contour',
+        comp: 'die',
+        pierceDiameter: 2.0,
+        passes: 3,  // stored but ignored by Model B
+        sepCut: 2.0,
+      },
+      piercePoint: { x: 5, y: 5 },
+    };
+    const ctx: BuildFilesContext = {
+      doc: makeDoc(),
+      piece: { ...DEFAULT_PIECE },
+      resolveToolpathFn: () => makeClosedResolved(),
+    };
+    const result = buildFiles([tp], ctx);
+    if ('kind' in result) throw new Error(`expected map, got ${JSON.stringify(result)}`);
+    const isoKeys = Array.from(result.keys()).filter((k) => k.endsWith('.ISO'));
+    expect(isoKeys).toHaveLength(1);  // exactly ONE WORK — Model B
+  });
+
+  it('pocketing emits exactly 2 ISOs (rough + finish pair) — corpus-verified', () => {
+    // Corpus: 237239.SBL, 206292.SBL — always rough+finish pair, never 1 or 3.
+    function makeClosedResolvedForPocket(): ResolvedClosed {
+      const p0 = { x: 0, y: 0 };
+      const p1 = { x: 10, y: 0 };
+      const p2 = { x: 10, y: 10 };
+      const p3 = { x: 0, y: 10 };
+      const line = (id: string, s: typeof p0, e: typeof p0): LineEntity => ({ id, type: 'LINE', layer: '0', start: s, end: e });
+      return {
+        kind: 'closed',
+        walk: [
+          { entity: line('a', p0, p1), reversed: false },
+          { entity: line('b', p1, p2), reversed: false },
+          { entity: line('c', p2, p3), reversed: false },
+          { entity: line('d', p3, p0), reversed: false },
+        ],
+        startPoint: p0,
+        nodePoints: [p0, p1, p2, p3],
+      };
+    }
+    const tp: Toolpath = {
+      id: 'tp-pocket',
+      name: 'POCKET',
+      color: '#000',
+      entityIds: ['a', 'b', 'c', 'd'],
+      startOverride: null,
+      direction: 'forward',
+      selectedForExport: true,
+      cut: {
+        ...DEFAULT_CUT,
+        cutType: 'pocketing',
+        comp: 'die',
+        pierceDiameter: 2.0,
+        passes: 1,  // stored passes ignored — always 2 for pocketing
+        sepCut: 0,
+      },
+      piercePoint: { x: 5, y: 5 },
+    };
+    const ctx: BuildFilesContext = {
+      doc: makeDoc(),
+      piece: { ...DEFAULT_PIECE },
+      resolveToolpathFn: () => makeClosedResolvedForPocket(),
+    };
+    const result = buildFiles([tp], ctx);
+    if ('kind' in result) throw new Error(`expected map, got ${JSON.stringify(result)}`);
+    const isoKeys = Array.from(result.keys()).filter((k) => k.endsWith('.ISO'));
+    expect(isoKeys).toHaveLength(2);  // rough + finish — Model B pair
   });
 });

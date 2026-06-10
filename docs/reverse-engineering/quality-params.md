@@ -33,3 +33,37 @@ researched 2026-06-10 from the machine HD dump + 47-file SBL corpus.
   reality exactly**. Per-pass differentiation happens inside the tech record, not
   in the CAM output. The SORTOF c_pocketing1/c_pocketing2 split only tells the
   controller which pass geometry is which.
+
+## Pass count resolution (Model B)
+
+**Established machine fact (2026-06-10, high confidence):** on this controller,
+multi-pass execution is **internal**. The SBL emits **ONE WORK per physical
+contour**; the EasyCut job compiler (`JE_GenerateCuts ASAGIE`) looks up the tech
+record matched by the quality string (Ra/tolerance) and writes Main/Trim1/Trim2…
+S-records into the JOB queue from the record's `AmountOfTrim`.
+
+### Evidence chain
+
+| Corpus file | Observation |
+|---|---|
+| `215517.SBL` | ONE non-collar WORK, `QN1` Ra 0.04, `REVCUT T`, `sepcut 0.5` |
+| `JOBRWIN4.JOB` (paired) | TWO S-records: Main tech 245 + Trim1 tech 155 |
+| 47-file SBL census | ZERO standard-cycle (non-pocket) jobs with duplicate WORKs over the same geometry |
+| `ID_ASWITHOUT=74` | `'numero passate senza inversine'` — a tech-DB field, not a CAM parameter the SBL sets |
+
+**Pocket exception:** pocketing always emits exactly **two** WORKs:
+`c_pocketing1` (rough) + `c_pocketing2` (finish). The corpus has zero
+single-WORK pockets and zero pockets with more than two WORKs. Even the finish
+WORK's trims come from its tech record.
+
+### Consequence for CAM output
+
+The `passes: number` field on `CutSetup` is **deprecated**. Emission in
+`buildFiles` ignores it:
+
+- Standard cycles (`open_contour`, `closed_contour`, `non_collar_contour`):
+  always emit **1 WORK** per toolpath.
+- `pocketing`: always emit **2 WORKs** (rough + finish pair).
+
+Stored `passes` values from older project files are loaded without error but
+trigger a migration warning to inform the operator.

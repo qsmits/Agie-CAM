@@ -78,13 +78,25 @@ export type CutSetup = {
    */
   sepCut: number;
   /**
-   * Number of cut passes (1-4).  Each pass becomes its own SBL Sub.  For
-   * pockets the first pass is the "rough" cycle (SORTOF c_pocketing1) and
-   * subsequent passes are "finish" cycles (SORTOF c_pocketing2).  For open
-   * and non-collar contours each pass uses the same cycle label.
+   * @deprecated Model B (corpus-verified) — pass count is NOT emitted from
+   * this field.  The SBL emits ONE WORK per physical contour for standard
+   * cycles; pocketing always emits exactly TWO WORKs (rough c_pocketing1 +
+   * finish c_pocketing2).  The actual number of trims/passes is written into
+   * the JOB queue by JE_GenerateCuts ASAGIE from the tech record matched by
+   * the quality string (Ra/tolerance) — see JOBRWIN4.JOB + 215517.SBL pair.
    *
-   * All passes initially share this toolpath's quality preset; the operator
-   * fine-tunes per-pass parameters on the controller after loading.
+   * Evidence chain (Model B, high confidence):
+   *   - 215517.SBL: ONE non-collar WORK, QN1 Ra 0.04, REVCUT T, sepcut 0.5
+   *   - JOBRWIN4.JOB paired with above: TWO S-records (Main tech 245 + Trim1
+   *     tech 155) — passes come from the tech record, not the WORK count.
+   *   - Census of 47 corpus SBLs: ZERO standard-cycle (non-pocket) jobs with
+   *     duplicate WORKs over the same geometry.  Every multi-WORK non-pocket
+   *     file contains multiple physically distinct contours.
+   *   - ID_ASWITHOUT=74 'numero passate senza inversine' is a tech-DB field,
+   *     not a CAM parameter the SBL sets.
+   *
+   * Kept in the type so old project files load without error.  Stored value
+   * is NOT used during emission; use quality preset hint for display.
    */
   passes: number;
   /**
@@ -188,10 +200,13 @@ export function stringToParams(s: string): QualityParams {
 }
 
 /**
- * Maximum number of cut passes the SBL cycle supports.
- * Range from CutSetup docs: 1–4. The controller's multi-pass SORTOF
- * scheme only defines pocketing1 / pocketing2 (2 states), so 4 is the
- * practical upper bound beyond which no additional benefit is gained.
+ * @deprecated Model B — pass count is derived from the machine's technology
+ * record at run-time, not from this CAM constant.  Kept only so existing
+ * tests and validation code that reference it still compile.  Do not use for
+ * new business logic.
+ *
+ * Historical note: was used as the upper bound for per-toolpath passes input
+ * (1–4).  Now that passes are tech-record-driven, the field is advisory only.
  */
 export const MAX_PASSES = 4;
 

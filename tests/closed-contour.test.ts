@@ -517,21 +517,17 @@ describe('defaultSepCutForCutType — closed_contour', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Pass rows — closed_contour uses '1 · cut', '2 · cut', ...
+// Pass rows — closed_contour (Model B: always one WORK, trims from tech record)
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe('passRowLabels — closed_contour', () => {
-  it('closed_contour 1 pass → [1 · cut]', () => {
-    expect(passRowLabels('closed_contour', 1)).toEqual(['1 · cut']);
+describe('passRowLabels — closed_contour (Model B)', () => {
+  it('closed_contour always emits one row: "1 · cut (trims from tech record)"', () => {
+    // Model B: passRowLabels takes cutType only. No passes argument.
+    expect(passRowLabels('closed_contour')).toEqual(['1 · cut (trims from tech record)']);
   });
 
-  it('closed_contour 2 passes → [1 · cut, 2 · cut] (not rough/finish)', () => {
-    expect(passRowLabels('closed_contour', 2)).toEqual(['1 · cut', '2 · cut']);
-  });
-
-  it('closed_contour 4 passes → [1 · cut, 2 · cut, 3 · cut, 4 · cut]', () => {
-    expect(passRowLabels('closed_contour', 4)).toEqual([
-      '1 · cut', '2 · cut', '3 · cut', '4 · cut',
-    ]);
+  it('closed_contour always emits exactly one row regardless of any stored passes value', () => {
+    // Regression: old code produced N rows for passes=N; Model B always emits 1 WORK.
+    expect(passRowLabels('closed_contour')).toHaveLength(1);
   });
 });

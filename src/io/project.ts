@@ -133,6 +133,19 @@ export function applyProject(p: SerializedProject): ApplyProjectResult {
     if (tp.cut?.exit === undefined) tp.cut.exit = { ...DEFAULT_CUT.exit };
   }
 
+  // Model B semantic change (2026-06-10): pass counts no longer drive SBL emission.
+  // Standard cycles emit one WORK per toolpath; pocketing always emits the corpus
+  // pair (rough + finish).  Stored passes > 1 in older project files are harmless
+  // (the value is now ignored during export) but warn so the user is informed.
+  const hasStoredMultiPass = cloned.some((tp) => Number.isFinite(tp.cut?.passes) && tp.cut.passes > 1);
+  if (hasStoredMultiPass) {
+    migrationWarnings.push(
+      'Pass counts are now derived from the machine\'s technology record (quality preset) — ' +
+      'stored pass counts are ignored. The controller\'s JE_GenerateCuts writes Main/Trim1/Trim2… ' +
+      'records from the tech record matched by the quality string (Ra/tolerance).',
+    );
+  }
+
   // Semantic change: null piercePoint now means "auto-placed" rather than "chain start".
   // Warn the user so they can verify auto placement is acceptable.
   const hasNullPierce = cloned.some((tp) => tp.piercePoint === null || tp.piercePoint === undefined);
