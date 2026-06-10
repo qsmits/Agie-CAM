@@ -41,7 +41,7 @@
     issuePoint?: Point;
     snapSource?: Point;
     offsetSegs?: OffsetSegment[];
-    pierce?: { point: Point; diameter: number; isOffContour: boolean; autoPoint?: Point | null };
+    pierce?: { point: Point; diameter: number; isOffContour: boolean; autoPoint?: Point | null; isManual: boolean };
     leadIn?: {
       from: Point; to: Point;
       mode: 'perpendicular' | 'tangent' | 'library';
@@ -146,14 +146,16 @@
         ? (resolvedWalkOrientation(resolved)?.ccw ?? true)
         : true;
       const resolvedPierce = resolvePiercePoint(resolved, t.cut, ccwForPierce, t.piercePoint ?? null);
-      const autoPierce = t.piercePoint !== null
-        ? autoPiercePoint(resolved, t.cut, ccwForPierce)
-        : null;
+      // Always compute the auto pierce position so the snap-to-auto drag works
+      // even when the pierce is currently in auto mode (isManual = false).
+      const autoPierce = autoPiercePoint(resolved, t.cut, ccwForPierce);
+      const isManual = t.piercePoint !== null;
       const pierce = {
         point: resolvedPierce,
         diameter: t.cut.pierceDiameter,
-        isOffContour: t.piercePoint !== null,
-        autoPoint: autoPierce,  // ghost position when manual is set
+        isOffContour: isManual,
+        autoPoint: autoPierce,  // always set; ghost shown only when isManual
+        isManual,
       };
 
       // Lead-in hint: from pierce to wherever the wire begins cutting (the

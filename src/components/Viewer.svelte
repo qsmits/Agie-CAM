@@ -24,7 +24,7 @@
     issuePoint?: Point;         // rendered as a red X when set
     snapSource?: Point;         // rendered as a yellow ring when set
     offsetSegs?: OffsetSeg[];   // dashed wire-cut preview path
-    pierce?: { point: Point; diameter: number; isOffContour: boolean; autoPoint?: Point | null };
+    pierce?: { point: Point; diameter: number; isOffContour: boolean; autoPoint?: Point | null; isManual: boolean };
     /** Lead-in approximation from pierce to chain start.  When `mode` is
      *  'tangent' AND `tangent` (unit direction at chain start) is supplied,
      *  we render an arc that arrives at `to` along `tangent`.  Otherwise a
@@ -679,8 +679,8 @@
       {@const px = tx(livePoint.x)}
       {@const py = ty(livePoint.y)}
       {@const pr = Math.max(3, scale * overlay.pierce.diameter / 2)}
-      <!-- Ghost circle at auto position when pierce is manually overridden -->
-      {#if overlay.pierce.autoPoint && isActive}
+      <!-- Ghost circle at auto position — only when pierce is manually overridden -->
+      {#if isActive && overlay.pierce.isManual && overlay.pierce.autoPoint}
         {@const gx = tx(overlay.pierce.autoPoint.x)}
         {@const gy = ty(overlay.pierce.autoPoint.y)}
         <circle cx={gx} cy={gy} r={pr}
