@@ -47,15 +47,15 @@ const resolvedCCW: ResolvedToolpath = {
 
 describe('export: manual vs auto pierce produce same SBL stp1 treatment', () => {
   it('auto-pierce (null) → pierce exported as non-chain-start point', () => {
-    const files = buildFiles([makeToolpath(null)], {
+    const result = buildFiles([makeToolpath(null)], {
       doc: { filename: 'test.dxf', entities: [], bounds: { min: { x: 0, y: 0 }, max: { x: 10, y: 10 } }, skipped: [], points: [], annotations: [] },
       piece: { ...DEFAULT_PIECE, partName: 'TEST' },
       resolveToolpathFn: () => resolvedCCW,
     });
     // Should not be an error result (auto-pierce is valid)
-    expect('kind' in files ? (files as { kind: string }).kind : 'ok').not.toBe('invalid');
-    if (!('kind' in files)) {
-      const sbl = files.get('TEST.SBL') ?? '';
+    expect(result.kind).not.toBe('invalid');
+    if (result.kind === 'ok') {
+      const sbl = result.files.get('TEST.SBL') ?? '';
       // SBL must contain a stp1 with the auto-pierce coordinate
       // auto pierce = start(0,0) + n(0,-1)*3 = (0,-3)
       expect(sbl).toContain('stp1');
@@ -63,13 +63,13 @@ describe('export: manual vs auto pierce produce same SBL stp1 treatment', () => 
   });
 
   it('manual pierce → that exact point in SBL stp1', () => {
-    const files = buildFiles([makeToolpath({ x: 5, y: -5 })], {
+    const result = buildFiles([makeToolpath({ x: 5, y: -5 })], {
       doc: { filename: 'test.dxf', entities: [], bounds: { min: { x: 0, y: 0 }, max: { x: 10, y: 10 } }, skipped: [], points: [], annotations: [] },
       piece: { ...DEFAULT_PIECE, partName: 'TEST' },
       resolveToolpathFn: () => resolvedCCW,
     });
-    if (!('kind' in files)) {
-      const sbl = files.get('TEST.SBL') ?? '';
+    if (result.kind === 'ok') {
+      const sbl = result.files.get('TEST.SBL') ?? '';
       // Corpus minimal-decimal format: 5 → "5.0", -5 → "-5.0" (not toFixed(3)).
       expect(sbl).toContain('5.0');
       expect(sbl).toContain('-5.0');
@@ -94,9 +94,10 @@ describe('manual vs auto pierce produce byte-identical SBL and ISO output', () =
     };
 
     // --- Run A: auto pierce (piercePoint === null) ---
-    const autoFiles = buildFiles([makeToolpath(null)], CTX);
-    expect('kind' in autoFiles ? (autoFiles as { kind: string }).kind : 'ok').not.toBe('invalid');
-    if ('kind' in autoFiles) throw new Error('auto-pierce export was invalid');
+    const autoResult = buildFiles([makeToolpath(null)], CTX);
+    expect(autoResult.kind).not.toBe('invalid');
+    if (autoResult.kind !== 'ok') throw new Error('auto-pierce export was invalid');
+    const autoFiles = autoResult.files;
 
     // --- Compute the auto pierce point the same way the export pipeline does ---
     // resolvedWalkOrientation on the CCW square returns ccw=true.
@@ -105,9 +106,10 @@ describe('manual vs auto pierce produce byte-identical SBL and ISO output', () =
     const computedAuto = autoPiercePoint(resolvedCCW, makeToolpath(null).cut, /* ccw */ true);
 
     // --- Run B: manual pierce set to the exact computed auto point ---
-    const manualFiles = buildFiles([makeToolpath(computedAuto)], CTX);
-    expect('kind' in manualFiles ? (manualFiles as { kind: string }).kind : 'ok').not.toBe('invalid');
-    if ('kind' in manualFiles) throw new Error('manual-pierce export was invalid');
+    const manualResult = buildFiles([makeToolpath(computedAuto)], CTX);
+    expect(manualResult.kind).not.toBe('invalid');
+    if (manualResult.kind !== 'ok') throw new Error('manual-pierce export was invalid');
+    const manualFiles = manualResult.files;
 
     // --- Assert byte-identity for every generated file ---
     // NOTE: both runs share the same toolpath name ("TEST") so worknames,

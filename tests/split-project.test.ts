@@ -284,3 +284,216 @@ describe('splitStepAt — LWPOLYLINE with bulge segment', () => {
     expect(lenA + lenB).toBeCloseTo(parentLen, 5);
   });
 });
+
+// ── BUG 1 regression: closed LWPOLYLINE — split on the closing segment ──────
+
+describe('splitStepAt — closed LWPOLYLINE, split on the closing segment', () => {
+  // 4-vertex unit square: (0,0)→(10,0)→(10,10)→(0,10), closed.
+  // Segments in traversal order (forward):
+  //   0: (0,0)→(10,0)  len=10
+  //   1: (10,0)→(10,10) len=10
+  //   2: (10,10)→(0,10) len=10
+  //   3: (0,10)→(0,0)  len=10  ← closing segment (index 3 = segCount-1 for n=4)
+  // Total perimeter = 40. Split at t=0.875 → targetLen=35 → falls on seg 3 at segT=0.5
+  // splitPt = (0,5) — midpoint of the closing segment.
+  const closedSquare: Entity = {
+    id: 'SQ', type: 'LWPOLYLINE', layer: '0',
+    vertices: [
+      { x: 0, y: 0 },
+      { x: 10, y: 0 },
+      { x: 10, y: 10 },
+      { x: 0, y: 10 },
+    ],
+    closed: true,
+  };
+  const s = step(closedSquare, false);
+  const splitT = 0.875; // targets closing segment at segT=0.5, splitPt=(0,5)
+
+  it('both halves are non-degenerate (≥2 vertices each)', () => {
+    const [a, b] = splitStepAt(s, splitT);
+    expect(a.entity.type).toBe('LWPOLYLINE');
+    expect(b.entity.type).toBe('LWPOLYLINE');
+    if (a.entity.type !== 'LWPOLYLINE' || b.entity.type !== 'LWPOLYLINE') return;
+    expect(a.entity.vertices.length).toBeGreaterThanOrEqual(2);
+    expect(b.entity.vertices.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('halves meet at the split point (0,5)', () => {
+    const [a, b] = splitStepAt(s, splitT);
+    if (a.entity.type !== 'LWPOLYLINE' || b.entity.type !== 'LWPOLYLINE') return;
+    const aLast = a.entity.vertices[a.entity.vertices.length - 1];
+    const bFirst = b.entity.vertices[0];
+    // entA traversal end = splitPt; for forward (reversed=false), last DXF vertex = traversal end
+    expect(aLast.x).toBeCloseTo(0, 5);
+    expect(aLast.y).toBeCloseTo(5, 5);
+    // entB traversal start = splitPt; for forward, first DXF vertex = traversal start
+    expect(bFirst.x).toBeCloseTo(0, 5);
+    expect(bFirst.y).toBeCloseTo(5, 5);
+    expect(dist(aLast, bFirst)).toBeCloseTo(0, 5);
+  });
+
+  it('both halves are open (not closed)', () => {
+    const [a, b] = splitStepAt(s, splitT);
+    expect((a.entity as { closed?: boolean }).closed).toBeFalsy();
+    expect((b.entity as { closed?: boolean }).closed).toBeFalsy();
+  });
+
+  function polylineLen(e: Entity): number {
+    if (e.type !== 'LWPOLYLINE') return 0;
+    let total = 0;
+    for (let i = 0; i < e.vertices.length - 1; i++) {
+      const a = e.vertices[i], b = e.vertices[i + 1];
+      const bl = a.bulge ?? 0;
+      if (bl === 0) {
+        total += dist(a, b);
+      } else {
+        const chord = dist(a, b);
+        const half = chord / 2;
+        const sv = half * Math.abs(bl);
+        const r = (half * half + sv * sv) / (2 * sv);
+        total += 4 * Math.atan(Math.abs(bl)) * r;
+      }
+    }
+    return total;
+  }
+
+  it('half lengths sum to perimeter (40)', () => {
+    const [a, b] = splitStepAt(s, splitT);
+    const lenA = polylineLen(a.entity);
+    const lenB = polylineLen(b.entity);
+    expect(lenA + lenB).toBeCloseTo(40, 3);
+  });
+
+  it('entA contains the first 3 full segments + half of closing segment (len≈35)', () => {
+    const [a] = splitStepAt(s, splitT);
+    const lenA = polylineLen(a.entity);
+    expect(lenA).toBeCloseTo(35, 3);
+  });
+
+  it('entB contains remainder of closing segment only (len≈5)', () => {
+    const [, b] = splitStepAt(s, splitT);
+    const lenB = polylineLen(b.entity);
+    expect(lenB).toBeCloseTo(5, 3);
+    // entB: [splitPt=(0,5), vs[0]=(0,0)] — exactly 2 vertices
+    if (b.entity.type !== 'LWPOLYLINE') return;
+    expect(b.entity.vertices).toHaveLength(2);
+  });
+});
+
+// ── BUG 2 regression: reversed polyline with bulge — correct arc projected ───
+
+describe('projectOntoWalk — reversed LWPOLYLINE with bulge', () => {
+  // Two-vertex polyline: (0,0)→(2,0) with bulge=1.0 (CCW semicircle, center=(1,0), r=1).
+  // Forward traversal: arc bows in -Y direction (center=(1,0), entering from (0,0)).
+  // The nadir of the arc (in the -Y direction) is (1,-1) at t=0.5.
+  const polyEntity: Entity = {
+    id: 'BP', type: 'LWPOLYLINE', layer: '0',
+    vertices: [
+      { x: 0, y: 0, bulge: 1.0 },
+      { x: 2, y: 0 },
+    ],
+    closed: false,
+  };
+
+  function makeWalk(rev: boolean): ResolvedStep[] {
+    return [{ entity: polyEntity, reversed: rev }];
+  }
+
+  it('forward: projection of (1,-2) lands on (1,-1) — the arc nadir', () => {
+    // bulgeToArc((0,0),(2,0),1): center=(1,0), r=1, CCW arc from angle π to 2π.
+    // The arc nadir at (1,-1) is at angle 3π/2; t=0.5 along the CCW arc.
+    const proj = projectOntoWalk(makeWalk(false), { x: 1, y: -2 });
+    expect(proj.point.x).toBeCloseTo(1, 3);
+    expect(proj.point.y).toBeCloseTo(-1, 3);
+    expect(proj.t).toBeCloseTo(0.5, 3);
+  });
+
+  it('reversed: projection of (1,-2) lands on the SAME geometric point (1,-1)', () => {
+    // Reversed traversal: from (2,0) to (0,0). The arc geometry is unchanged —
+    // nearest point to (1,-2) must still be (1,-1).
+    // BUG: wrong bulge read would mis-identify the arc, projecting to a wrong point.
+    const proj = projectOntoWalk(makeWalk(true), { x: 1, y: -2 });
+    expect(proj.point.x).toBeCloseTo(1, 3);
+    expect(proj.point.y).toBeCloseTo(-1, 3);
+  });
+
+  it('reversed: t for (1,-2) is 0.5 (symmetric arc — same as forward)', () => {
+    // For this symmetric case, both forward and reversed should give t≈0.5.
+    const fwd = projectOntoWalk(makeWalk(false), { x: 1, y: -2 });
+    const rev = projectOntoWalk(makeWalk(true), { x: 1, y: -2 });
+    expect(fwd.t).toBeCloseTo(0.5, 3);
+    expect(rev.t).toBeCloseTo(0.5, 3);
+  });
+});
+
+// ── BUG 2/3 regression: splitStepAt on reversed bulge polyline ───────────────
+
+describe('splitStepAt — reversed LWPOLYLINE with bulge', () => {
+  // Same entity as BUG 2: (0,0)→(2,0) with bulge=1.0 (CCW semicircle).
+  // Reversed traversal: from (2,0) to (0,0) along the CW direction of the same arc.
+  const polyEntity: Entity = {
+    id: 'BPR', type: 'LWPOLYLINE', layer: '0',
+    vertices: [
+      { x: 0, y: 0, bulge: 1.0 },
+      { x: 2, y: 0 },
+    ],
+    closed: false,
+  };
+  const s = step(polyEntity, true); // reversed
+
+  function polylineArcLen(e: Entity): number {
+    if (e.type !== 'LWPOLYLINE') return 0;
+    let total = 0;
+    for (let i = 0; i < e.vertices.length - 1; i++) {
+      const va = e.vertices[i], vb = e.vertices[i + 1];
+      const bl = va.bulge ?? 0;
+      if (bl === 0) {
+        total += dist(va, vb);
+      } else {
+        const chord = dist(va, vb);
+        const half = chord / 2;
+        const sv = half * Math.abs(bl);
+        const r = (half * half + sv * sv) / (2 * sv);
+        total += 4 * Math.atan(Math.abs(bl)) * r;
+      }
+    }
+    return total;
+  }
+
+  it('t=0.5: halves meet at the arc midpoint (1,-1)', () => {
+    // Reversed traversal of the CCW semicircle from (0,0)→(2,0) is CW from (2,0)→(0,0).
+    // t=0.5 on the reversed arc lands at the same geometric midpoint (1,-1).
+    const [a, b] = splitStepAt(s, 0.5);
+    expect(a.entity.type).toBe('LWPOLYLINE');
+    expect(b.entity.type).toBe('LWPOLYLINE');
+    if (a.entity.type !== 'LWPOLYLINE' || b.entity.type !== 'LWPOLYLINE') return;
+    // For reversed=true: toEntityVerts stores DXF order (reversed traversal order).
+    // entA traversal: (2,0) → splitPt. reversed=true → DXF vertices: [splitPt, (2,0)].
+    //   traversal end = DXF vertices[0] = splitPt.
+    // entB traversal: splitPt → (0,0). reversed=true → DXF vertices: [(0,0), splitPt].
+    //   traversal start = DXF vertices[last] = splitPt.
+    const aTraversalEnd = a.reversed
+      ? a.entity.vertices[0]
+      : a.entity.vertices[a.entity.vertices.length - 1];
+    const bTraversalStart = b.reversed
+      ? b.entity.vertices[b.entity.vertices.length - 1]
+      : b.entity.vertices[0];
+    expect(dist(aTraversalEnd, { x: 1, y: -1 })).toBeCloseTo(0, 3);
+    expect(dist(bTraversalStart, { x: 1, y: -1 })).toBeCloseTo(0, 3);
+  });
+
+  it('half lengths sum to parent arc length (π ≈ 3.14159)', () => {
+    const [a, b] = splitStepAt(s, 0.5);
+    const lenA = polylineArcLen(a.entity);
+    const lenB = polylineArcLen(b.entity);
+    expect(lenA + lenB).toBeCloseTo(Math.PI, 4);
+  });
+
+  it('t=0.3: split point is on the arc, lengths sum to parent', () => {
+    const [a, b] = splitStepAt(s, 0.3);
+    const lenA = polylineArcLen(a.entity);
+    const lenB = polylineArcLen(b.entity);
+    expect(lenA + lenB).toBeCloseTo(Math.PI, 4);
+    expect(lenA).toBeCloseTo(0.3 * Math.PI, 4);
+  });
+});

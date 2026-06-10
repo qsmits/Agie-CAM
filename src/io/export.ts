@@ -21,6 +21,10 @@ export type ExportResult =
   | { kind: 'no-toolpaths' }
   | { kind: 'invalid'; errors: ExportValidationError[] };
 
+export type BuildFilesResult =
+  | { kind: 'ok'; files: Map<string, string>; warnings: ExportValidationWarning[] }
+  | { kind: 'invalid'; errors: ExportValidationError[] };
+
 export type BuildFilesContext = {
   /** The loaded DXF document (provides filename for output naming). */
   doc: DxfDocument | null;
@@ -45,7 +49,7 @@ export type BuildFilesContext = {
 export function buildFiles(
   toolpaths: Toolpath[],
   ctx?: BuildFilesContext,
-): Map<string, string> | { kind: 'invalid'; errors: ExportValidationError[] } {
+): BuildFilesResult {
   const doc = ctx?.doc ?? documentStore.doc;
   const piece = ctx?.piece ?? pieceStore.setup;
   const resolveFn = ctx?.resolveToolpathFn ?? ((t: Toolpath) => toolpathsStore.resolveFull(t));
@@ -230,9 +234,7 @@ export function buildFiles(
     const sheet = generatePierceSheet(piece, pierceEntries);
     out.set(`${basename}-pierce-holes.txt`, sheet);
   }
-  // Attach non-blocking warnings to the file map.
-  (out as Map<string, string> & { warnings: ExportValidationWarning[] }).warnings = warnings;
-  return out;
+  return { kind: 'ok', files: out, warnings };
 }
 
 export async function exportToolpaths(): Promise<ExportResult> {
@@ -248,19 +250,17 @@ export async function exportToolpaths(): Promise<ExportResult> {
     piece: pieceStore.setup,
     resolveToolpathFn: (t) => toolpathsStore.resolveFull(t),
   });
-  if ('kind' in built) return built;
+  if (built.kind === 'invalid') return built;
 
   // Always zip — a valid export is the full bundle (MPF + NCL + SBR + SBL +
   // one or more ISOs + pierce sheet).
   const zip = new JSZip();
-  for (const [name, text] of built) zip.file(name, text);
+  for (const [name, text] of built.files) zip.file(name, text);
   const blob = await zip.generateAsync({ type: 'blob' });
   // Use the pre-captured filename (not re-read from store after await).
   const base = sanitizeFilenameStem(docFilename.replace(/\.dxf$/i, ''), 'EXPORT');
   downloadBlob(`${base}_bundle.zip`, blob);
-  // Propagate non-blocking warnings from the file-build step.
-  const builtWarnings = (built as Map<string, string> & { warnings?: ExportValidationWarning[] }).warnings;
-  return { kind: 'success', count: built.size, warnings: builtWarnings?.length ? builtWarnings : undefined };
+  return { kind: 'success', count: built.files.size, warnings: built.warnings.length ? built.warnings : undefined };
 }
 
 function downloadBlob(filename: string, blob: Blob) {

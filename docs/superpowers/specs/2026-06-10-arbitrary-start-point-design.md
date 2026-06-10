@@ -51,8 +51,7 @@ contour point. Old projects whose override was a node resolve identically.
 - During drag the cursor projects through `projectOntoWalk`; the preview dot
   slides along the contour only.
 - Snap to entity endpoints within 8 screen px (same threshold as pierce snap).
-- Direction arrow, lead-in preview, auto-pierce ghost, and the amber tab
-  marker live-follow during the drag (they derive from the resolved walk).
+- During drag only the start dot tracks the cursor (dot-only preview, projected onto the contour); direction arrow, lead-in, tab marker, and pierce ghost update on release (deliberate tradeoff — see plan).
 - Candidate dots stay as click-to-jump shortcuts.
 - Help dialog: one new row — "drag start dot — slide cut start (and tab)
   along the contour."

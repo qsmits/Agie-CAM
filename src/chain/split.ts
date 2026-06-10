@@ -380,7 +380,9 @@ function projectOntoPolyline(
   for (let i = 0; i < segCount; i++) {
     const a = vs[i];
     const b = vs[(i + 1) % n];
-    const bulge = reversed ? -(a.bulge ?? 0) : (a.bulge ?? 0);
+    // Convention (matches offset.ts:105): for reversed vs (already-reversed array),
+    // the bulge for traversal segment vs[i]→vs[i+1] lives on vs[i+1], negated.
+    const bulge = reversed ? -(vs[(i + 1) % n]?.bulge ?? 0) : (a.bulge ?? 0);
     segLens.push(segArcLen(a, b, bulge));
     total += segLens[i];
   }
@@ -392,7 +394,8 @@ function projectOntoPolyline(
   for (let i = 0; i < segCount; i++) {
     const a = vs[i];
     const b = vs[(i + 1) % n];
-    const bulge = reversed ? -(a.bulge ?? 0) : (a.bulge ?? 0);
+    // Convention: for reversed vs, bulge for segment vs[i]→vs[i+1] lives on vs[i+1], negated.
+    const bulge = reversed ? -(vs[(i + 1) % n]?.bulge ?? 0) : (a.bulge ?? 0);
     const segResult = bulge === 0
       ? projectOntoLineSegment(a, b, p)
       : projectOntoBulgeArc(a, b, bulge, p);
@@ -551,7 +554,9 @@ function splitPolylineStep(
   for (let i = 0; i < segCount; i++) {
     const a = vs[i];
     const b = vs[(i + 1) % n];
-    const bulge = reversed ? -(a.bulge ?? 0) : (a.bulge ?? 0);
+    // Convention (matches offset.ts:105): for reversed vs (already-reversed array),
+    // bulge for segment vs[i]→vs[i+1] lives on vs[i+1], negated.
+    const bulge = reversed ? -(vs[(i + 1) % n]?.bulge ?? 0) : (a.bulge ?? 0);
     const len = segArcLen(a, b, bulge);
     segLens.push(len);
     total += len;
@@ -574,7 +579,8 @@ function splitPolylineStep(
 
   const segA = vs[splitSegIdx];
   const segB = vs[(splitSegIdx + 1) % n];
-  const bulge = reversed ? -(segA.bulge ?? 0) : (segA.bulge ?? 0);
+  // Convention: for reversed traversal, bulge for segment segA→segB lives on segB, negated.
+  const bulge = reversed ? -(segB.bulge ?? 0) : (segA.bulge ?? 0);
 
   // Compute the geometric split point on this segment.
   let splitPt: { x: number; y: number; bulge?: number };
@@ -608,7 +614,8 @@ function splitPolylineStep(
   // Vertices for partA (in traversal order, forward direction).
   const vertsA: Array<{ x: number; y: number; bulge?: number }> = [];
   for (let i = 0; i <= splitSegIdx; i++) {
-    const bv = reversed ? -(vs[i].bulge ?? 0) : (vs[i].bulge ?? 0);
+    // Convention: for reversed vs, bulge for segment vs[i]→vs[i+1] lives on vs[i+1], negated.
+    const bv = reversed ? -(vs[i + 1]?.bulge ?? 0) : (vs[i].bulge ?? 0);
     vertsA.push({ x: vs[i].x, y: vs[i].y, bulge: bv !== 0 ? bv : undefined });
   }
   // Override bulge of the segment being split: first half's bulge.
@@ -633,9 +640,21 @@ function splitPolylineStep(
 
   const vertsB: Array<{ x: number; y: number; bulge?: number }> = [];
   vertsB.push({ x: splitPt.x, y: splitPt.y, bulge: secondHalfBulge !== 0 ? secondHalfBulge : undefined });
-  for (let i = splitSegIdx + 1; i < n; i++) {
-    const bv = reversed ? -(vs[i].bulge ?? 0) : (vs[i].bulge ?? 0);
-    vertsB.push({ x: vs[i].x, y: vs[i].y, bulge: bv !== 0 ? bv : undefined });
+  if (e.closed && splitSegIdx === segCount - 1) {
+    // Closing segment: the segment wraps from vs[n-1] → vs[0]. After splitting,
+    // the remainder (splitPt → vs[0]) is the only vertex we need to add.
+    // vs[0] in traversal order is the original polyline's start vertex.
+    // The closing-segment bulge was already captured in secondHalfBulge (set on splitPt
+    // above). vs[0] itself is a terminal vertex with no outgoing segment → bulge undefined.
+    const v0 = vs[0];
+    vertsB.push({ x: v0.x, y: v0.y });
+  } else {
+    for (let i = splitSegIdx + 1; i < n; i++) {
+      // Convention (matches offset.ts:105): for reversed vs (already reversed array),
+      // bulge for segment vs[i]→vs[i+1] lives on vs[i+1], negated.
+      const bv = reversed ? -(vs[i + 1]?.bulge ?? 0) : (vs[i].bulge ?? 0);
+      vertsB.push({ x: vs[i].x, y: vs[i].y, bulge: bv !== 0 ? bv : undefined });
+    }
   }
 
   // If reversed, we need to convert traversal-order vertices back to DXF order.
@@ -644,10 +663,13 @@ function splitPolylineStep(
   // vertices (non-reversed) with reversed=true flag restored.
   const toEntityVerts = (tv: typeof vertsA): typeof vertsA =>
     reversed ? [...tv].reverse().map((v, i, arr) => {
-      // When reversing vertex order, bulge signs flip and the bulge attribute
-      // moves to the preceding vertex (now the next in DXF order).
-      const nextBulge = i > 0 ? -(arr[i - 1].bulge ?? 0) : 0;
-      return { x: v.x, y: v.y, bulge: nextBulge !== 0 ? nextBulge : undefined };
+      // DXF segment at index i (arr[i]→arr[i+1]) corresponds to traversal segment
+      // T[k-i-1]→T[k-i] traversed backwards. Per the established convention
+      // (offset.ts:105): for a reversed array the bulge for segment arr[i]→arr[i+1]
+      // lives on arr[i+1] (the next DXF vertex), negated.
+      // The last DXF vertex (terminal) has no outgoing segment → bulge=0.
+      const dxfBulge = i < arr.length - 1 ? -(arr[i + 1].bulge ?? 0) : 0;
+      return { x: v.x, y: v.y, bulge: dxfBulge !== 0 ? dxfBulge : undefined };
     }) : tv;
 
   const entA: Extract<Entity, { type: 'LWPOLYLINE' | 'POLYLINE' }> = {

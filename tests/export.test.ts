@@ -136,23 +136,19 @@ describe('buildFiles — degenerate fold-back toolpath (I1)', () => {
 
   it('returns {kind:"invalid"} for a zero-area fold-back closed chain', () => {
     const result = buildFiles([tp], ctx);
-    expect('kind' in result).toBe(true);
-    if (!('kind' in result)) throw new Error('expected invalid');
     expect(result.kind).toBe('invalid');
   });
 
   it('error names the toolpath ("fold-back")', () => {
     const result = buildFiles([tp], ctx);
-    if (!('kind' in result)) throw new Error('expected invalid');
-    expect(result.kind).toBe('invalid');
+    if (result.kind !== 'invalid') throw new Error('expected invalid');
     const names = result.errors.map((e) => e.toolpath);
     expect(names).toContain('fold-back');
   });
 
   it('error message mentions degenerate area in operator language', () => {
     const result = buildFiles([tp], ctx);
-    if (!('kind' in result)) throw new Error('expected invalid');
-    expect(result.kind).toBe('invalid');
+    if (result.kind !== 'invalid') throw new Error('expected invalid');
     const foldError = result.errors.find((e) => e.toolpath === 'fold-back');
     expect(foldError).toBeDefined();
     expect(foldError!.reason).toMatch(/zero or near-zero enclosed area/);
@@ -171,8 +167,8 @@ describe('buildFiles — 8.3 filename enforcement (I2)', () => {
       resolveToolpathFn: () => makeOpenResolved(),
     };
     const result = buildFiles([tp], ctx);
-    if ('kind' in result) throw new Error(`expected map, got ${JSON.stringify(result)}`);
-    const isoKeys = Array.from(result.keys()).filter((k) => k.endsWith('.ISO') || k.endsWith('.iso'));
+    if (result.kind !== 'ok') throw new Error(`expected ok, got ${JSON.stringify(result)}`);
+    const isoKeys = Array.from(result.files.keys()).filter((k) => k.endsWith('.ISO') || k.endsWith('.iso'));
     // All ISO keys should be uppercase .ISO
     for (const k of isoKeys) {
       expect(k).toMatch(/\.ISO$/);
@@ -190,8 +186,8 @@ describe('buildFiles — 8.3 filename enforcement (I2)', () => {
       resolveToolpathFn: () => makeOpenResolved(),
     };
     const result = buildFiles(toolpaths, ctx);
-    if ('kind' in result) throw new Error(`expected map, got ${JSON.stringify(result)}`);
-    const isoKeys = Array.from(result.keys()).filter((k) => k.endsWith('.ISO'));
+    if (result.kind !== 'ok') throw new Error(`expected ok, got ${JSON.stringify(result)}`);
+    const isoKeys = Array.from(result.files.keys()).filter((k) => k.endsWith('.ISO'));
     expect(isoKeys.length).toBeGreaterThan(0);
     for (const k of isoKeys) {
       const stem = k.replace(/\.ISO$/, '');
@@ -207,9 +203,8 @@ describe('buildFiles — 8.3 filename enforcement (I2)', () => {
       resolveToolpathFn: () => makeOpenResolved(),
     };
     const result = buildFiles([tp], ctx);
-    expect('kind' in result).toBe(true);
-    if (!('kind' in result)) throw new Error('expected invalid');
     expect(result.kind).toBe('invalid');
+    if (result.kind !== 'invalid') throw new Error('expected invalid');
     expect(result.errors.some((e) => e.toolpath === '(piece)')).toBe(true);
   });
 
@@ -221,9 +216,8 @@ describe('buildFiles — 8.3 filename enforcement (I2)', () => {
       resolveToolpathFn: () => makeOpenResolved(),
     };
     const result = buildFiles([tp], ctx);
-    expect('kind' in result).toBe(true);
-    if (!('kind' in result)) throw new Error('expected invalid');
     expect(result.kind).toBe('invalid');
+    if (result.kind !== 'invalid') throw new Error('expected invalid');
     expect(result.errors.some((e) => e.reason.includes('≤ 8 characters'))).toBe(true);
   });
 
@@ -235,8 +229,8 @@ describe('buildFiles — 8.3 filename enforcement (I2)', () => {
       resolveToolpathFn: () => makeOpenResolved(),
     };
     const result = buildFiles([tp], ctx);
-    if ('kind' in result) throw new Error(`expected map, got ${JSON.stringify(result)}`);
-    const sbr = result.get(`${DEFAULT_PIECE.partName}.SBR`) ?? '';
+    if (result.kind !== 'ok') throw new Error(`expected ok, got ${JSON.stringify(result)}`);
+    const sbr = result.files.get(`${DEFAULT_PIECE.partName}.SBR`) ?? '';
     // SBR should reference .ISO (uppercase) files
     expect(sbr).toMatch(/\.ISO/);
   });
@@ -253,8 +247,8 @@ describe('buildFiles — pierce sheet shows base toolpath name (I3)', () => {
       resolveToolpathFn: () => makeOpenResolved(),
     };
     const result = buildFiles([tp], ctx);
-    if ('kind' in result) throw new Error(`expected map, got ${JSON.stringify(result)}`);
-    const pierceSheet = result.get(`${DEFAULT_PIECE.partName}-pierce-holes.txt`) ?? '';
+    if (result.kind !== 'ok') throw new Error(`expected ok, got ${JSON.stringify(result)}`);
+    const pierceSheet = result.files.get(`${DEFAULT_PIECE.partName}-pierce-holes.txt`) ?? '';
     // 'mycut' is the toolpath name; the workname would be 'MYCUT'
     expect(pierceSheet).toContain('mycut');
   });
@@ -273,11 +267,11 @@ describe('buildFiles — pierce sheet shows base toolpath name (I3)', () => {
       resolveToolpathFn: () => makeOpenResolved(),
     };
     const result = buildFiles([tp], ctx);
-    if ('kind' in result) throw new Error(`expected map, got ${JSON.stringify(result)}`);
+    if (result.kind !== 'ok') throw new Error(`expected ok, got ${JSON.stringify(result)}`);
     // Model B: exactly one ISO file emitted for open_contour (passes ignored)
-    const isoKeys = Array.from(result.keys()).filter((k) => k.endsWith('.ISO'));
+    const isoKeys = Array.from(result.files.keys()).filter((k) => k.endsWith('.ISO'));
     expect(isoKeys).toHaveLength(1);
-    const pierceSheet = result.get(`${DEFAULT_PIECE.partName}-pierce-holes.txt`) ?? '';
+    const pierceSheet = result.files.get(`${DEFAULT_PIECE.partName}-pierce-holes.txt`) ?? '';
     // One hole (single WORK)
     expect(pierceSheet).toContain('Total holes: 1');
     // Display name 'foo' appears
@@ -343,8 +337,8 @@ describe('buildFiles — Model B standard-cycle regression (I4)', () => {
       resolveToolpathFn: () => makeSquareResolved(),
     };
     const result = buildFiles([tp], ctx);
-    if ('kind' in result) throw new Error(`expected map, got ${JSON.stringify(result)}`);
-    const isoKeys = Array.from(result.keys()).filter((k) => k.endsWith('.ISO'));
+    if (result.kind !== 'ok') throw new Error(`expected ok, got ${JSON.stringify(result)}`);
+    const isoKeys = Array.from(result.files.keys()).filter((k) => k.endsWith('.ISO'));
     expect(isoKeys).toHaveLength(1);  // exactly ONE WORK — Model B
   });
 
@@ -374,8 +368,8 @@ describe('buildFiles — Model B standard-cycle regression (I4)', () => {
       resolveToolpathFn: () => makeSquareResolved(),
     };
     const result = buildFiles([tp], ctx);
-    if ('kind' in result) throw new Error(`expected map, got ${JSON.stringify(result)}`);
-    const isoKeys = Array.from(result.keys()).filter((k) => k.endsWith('.ISO'));
+    if (result.kind !== 'ok') throw new Error(`expected ok, got ${JSON.stringify(result)}`);
+    const isoKeys = Array.from(result.files.keys()).filter((k) => k.endsWith('.ISO'));
     expect(isoKeys).toHaveLength(2);  // rough + finish — Model B pair
   });
 });
@@ -441,8 +435,8 @@ describe('buildFiles — byte-stability: mid-edge startOverride (I5)', () => {
         resolveToolpathFn: () => resolved,
       };
       const result = buildFiles([tp], ctx);
-      if ('kind' in result) throw new Error(`expected map, got ${JSON.stringify(result)}`);
-      return result;
+      if (result.kind !== 'ok') throw new Error(`expected ok, got ${JSON.stringify(result)}`);
+      return result.files;
     }
 
     const run1 = buildOnce();
@@ -472,8 +466,8 @@ describe('buildFiles — byte-stability: mid-edge startOverride (I5)', () => {
         resolveToolpathFn: () => resolved,
       };
       const result = buildFiles([tp], ctx);
-      if ('kind' in result) throw new Error(`expected map, got ${JSON.stringify(result)}`);
-      return result;
+      if (result.kind !== 'ok') throw new Error(`expected ok, got ${JSON.stringify(result)}`);
+      return result.files;
     }
 
     // No override: default start is (0,0) — node A.
