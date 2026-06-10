@@ -312,6 +312,35 @@ export function validateToolpathExport(
     }
   }
 
+  // --- A1b: closed_contour validation ---
+  // Corpus-verified: 24302601.SBL (c_die, sepcut 2.0) and 1224876.SBL (c_punch, sepcut 1.0).
+  // Standard-cycle closed cut — requires a closed chain and punch/die/left/right comp.
+  // sepCut > 0 is explicitly ALLOWED (that is the whole point of this cut type).
+  if (cut.cutType === 'closed_contour') {
+    if (resolved.kind !== 'closed') {
+      errors.push('closed contour cut requires a closed contour');
+    }
+    // Pierce-point side rules mirror non-collar / pocket logic:
+    //   die → pierce inside the contour (waste is the interior)
+    //   punch → pierce outside the contour (waste is the exterior)
+    //   left/right → derive from ccw via pierceInsideExpected
+    // Reuses the same validateNonCollarPiercePoint / validatePocketPiercePoint
+    // since the underlying geometry check (inside vs outside) is identical.
+    if (!isDegenerate && resolved.kind === 'closed' && isFinitePoint(piercePoint)) {
+      // Determine orientation for left/right explicit comp
+      const ori = resolvedWalkOrientation(resolved);
+      const ccwForPierce = ori?.ccw ?? true;
+      // pierceInsideExpected: die/none → true, punch → false, left/right via ccw
+      // (same as pierce.ts pierceInsideExpected)
+      const insideExpected = closedContourPierceInsideExpected(cut.comp, ccwForPierce);
+      if (insideExpected) {
+        errors.push(...validatePocketPiercePoint(resolved, piercePoint, diameter));
+      } else {
+        errors.push(...validateNonCollarPiercePoint(resolved, piercePoint, diameter));
+      }
+    }
+  }
+
   // --- Pocket cuts ---
   if (cut.cutType === 'pocketing') {
     if (resolved.kind !== 'closed') {
@@ -322,6 +351,8 @@ export function validateToolpathExport(
     // The corpus has no pocketing jobs with non-zero ID_SEPCUT; pocket-finish has no exit
     // point, so controller error 442 ("EXITPNT missing") would fire.  Block at the export
     // gate rather than emit a file the controller will refuse.
+    // NOTE: closed_contour is NOT caught here — sepCut > 0 is allowed (and encouraged) for
+    // closed_contour.  See A1b above.
     if (Number.isFinite(cut.sepCut) && cut.sepCut > 0) {
       errors.push(
         `separation cut (tab ${cut.sepCut} mm) is not supported for pocket cuts — ` +
@@ -517,6 +548,27 @@ export function validateCrossToolpaths(
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * Determine whether the pierce hole should be INSIDE the closed contour for a
+ * closed_contour cut type.  Mirrors pierceInsideExpected() in src/chain/pierce.ts.
+ *
+ * die  → waste is inside → pierce inside (true)
+ * punch → waste is outside → pierce outside (false)
+ * left/right → derive from ccw:
+ *   CCW contour: left-of-travel is inward → 'left' ⟹ inside = true
+ *   CW  contour: left-of-travel is outward → 'left' ⟹ inside = false
+ * none → silently treated as die (same safety-net as pierce.ts)
+ */
+function closedContourPierceInsideExpected(
+  comp: 'punch' | 'die' | 'left' | 'right' | 'none',
+  ccw: boolean,
+): boolean {
+  if (comp === 'die' || comp === 'none') return true;
+  if (comp === 'punch') return false;
+  if (comp === 'left') return ccw;
+  return !ccw; // 'right'
+}
 
 function finitePositive(n: number): boolean {
   return Number.isFinite(n) && n > 0;

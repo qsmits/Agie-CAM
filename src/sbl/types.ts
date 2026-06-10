@@ -23,13 +23,20 @@ export type CutSetup = {
   /**
    * Selects the SBL "cycle" template:
    *   - 'open_contour'        — open chain, configurable compensation
+   *   - 'closed_contour'      — closed chain, STANDARD cycle with selectable
+   *                             punch/die/left/right compensation and tab
+   *                             (sepCut) support.  Corpus-verified:
+   *                             24302601.SBL (c_die, sepcut 2.0) and
+   *                             1224876.SBL (c_punch, sepcut 1.0).  Use for
+   *                             cutting a closed shape and keeping the inner
+   *                             piece tabbed until safe to remove.
    *   - 'pocketing'           — closed chain forming a pocket / hole; wire
    *                             cuts the boundary of a discarded interior
    *   - 'non_collar_contour'  — closed chain enclosing the kept part; wire
    *                             sits outside the contour (c_punch).  Used
    *                             when cutting a piece OUT of the stock.
    */
-  cutType: 'open_contour' | 'pocketing' | 'non_collar_contour';
+  cutType: 'open_contour' | 'closed_contour' | 'pocketing' | 'non_collar_contour';
   /**
    * Wire-diameter compensation choice.  Five values, in two flavours:
    *

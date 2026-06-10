@@ -242,6 +242,14 @@ export function resolveCompSide(
  * For 'non_collar_contour' the wire side is c_punch (fixed by cycle type,
  * not from comp/direction).
  *
+ * For 'closed_contour' the wire side is resolved via resolveCompSide (same
+ * as open contour), supporting punch/die/left/right.  No ID_SORTOF emitted —
+ * this is a plain standard cycle exactly like non-collar, but with selectable
+ * comp.  Corpus: 24302601.SBL (c_die) and 1224876.SBL (c_punch).
+ * NOTE: multi-pass closed_contour is supported by emitting the same label for
+ * every pass (no SORTOF variants); this is UNVERIFIED-BY-CORPUS (no multi-pass
+ * standard-closed example exists in the 47-file corpus).
+ *
  * For pockets, SORTOF distinguishes:
  *   - single-pass (passOf<=1):   c_pocketing
  *   - rough first pass (1 of N): c_pocketing1
@@ -251,9 +259,10 @@ export function resolveCompSide(
  *   - 237239.SBL Sub1/Sub2, 206292.SBL Sub1/Sub2 — multi-pass pocket schema
  *   - 226805.SBL — open contour schema
  *   - RND16H7.SBL, 24302601.SBL, STEUN.SBL — non-collar schema
+ *   - 24302601.SBL (c_die, sepcut 2.0), 1224876.SBL (c_punch, sepcut 1.0) — closed contour
  */
 function cycleConfig(
-  cutType: 'open_contour' | 'pocketing' | 'non_collar_contour',
+  cutType: 'open_contour' | 'closed_contour' | 'pocketing' | 'non_collar_contour',
   comp: 'punch' | 'die' | 'left' | 'right' | 'none',
   ccw?: boolean,
   passIndex: number = 1,
@@ -267,6 +276,11 @@ function cycleConfig(
   }
   if (cutType === 'non_collar_contour') {
     return { label: 'NON-COLLAR CONTOUR', punch: 'c_punch' };
+  }
+  if (cutType === 'closed_contour') {
+    // Corpus: 24302601.SBL comment "NON-COLLAR CONTOUR cycle" — same SBL structure,
+    // but with selectable ID_PUNCH via resolveCompSide.  No SORTOF emitted.
+    return { label: 'CLOSED CONTOUR', punch: resolveCompSide(comp, ccw) };
   }
   return { label: 'OPEN CONTOUR', punch: resolveCompSide(comp, ccw) };
 }
@@ -291,10 +305,14 @@ function cycleConfig(
 type StpScheme = 'entry_exit' | 'single';
 
 function stpScheme(
-  cutType: 'open_contour' | 'pocketing' | 'non_collar_contour',
+  cutType: 'open_contour' | 'closed_contour' | 'pocketing' | 'non_collar_contour',
   sortOf?: string,
 ): StpScheme {
   if (cutType === 'non_collar_contour') return 'single';
+  // Closed contour uses single-stp scheme (corpus: 24302601.SBL, 1224876.SBL —
+  // both use ID_STP + ID_STPMODE,c_work with a single stp, no exit point,
+  // even when sepcut > 0).
+  if (cutType === 'closed_contour') return 'single';
   if (cutType === 'pocketing' && sortOf === 'c_pocketing2') return 'single';
   return 'entry_exit';
 }
@@ -323,6 +341,10 @@ function emitJobSub(
 
   const isPocket = job.cut.cutType === 'pocketing';
   const isNonCollar = job.cut.cutType === 'non_collar_contour';
+  const isClosedContour = job.cut.cutType === 'closed_contour';
+  // Both non-collar and closed-contour use the single-stp structure with
+  // ID_ENTRY,"2".  Grouped here for emit logic.
+  const isNonCollarLike = isNonCollar || isClosedContour;
   const isPocketFinish = isPocket && sortOf === 'c_pocketing2';
   const scheme = stpScheme(job.cut.cutType, sortOf);
 
@@ -358,10 +380,12 @@ function emitJobSub(
   workAttr(lines, group, work, 'ID_PUNCH', punch, /* literalValue */ true);
 
   if (!isPocket) {
-    // WORKCOND: present on non-pocket cycles (open contour, non-collar).
+    // WORKCOND: present on non-pocket cycles (open contour, non-collar, closed-contour).
     // Corpus: non-collar uses "2" (STEUN.SBL, RND16H7.SBL); open contour uses "1" (226805.SBL).
+    // Closed-contour: 24302601.SBL uses "1", 1224876.SBL uses "2" — the two reference files
+    // differ.  We use "1" for closed_contour (matching 24302601, the die-comp specimen).
     // This is a technology/machining parameter that should become user-selectable later.
-    const workcond = isNonCollar ? '2' : '1';
+    const workcond = isNonCollar ? '2' : isClosedContour ? '1' : '1';
     workAttr(lines, group, work, 'ID_WORKCOND', workcond);
   }
 
@@ -404,10 +428,11 @@ function emitJobSub(
     workAttr(lines, group, work, 'ID_I_TYPE', 'c_radius_rm', true);
     workAttr(lines, group, work, 'ID_E_TYPE', 'c_radius_rm', true);
 
-    // ID_ENTRY,"2": NON-COLLAR only — 17/17 corpus non-collar files carry it.
-    // (RND16H7.SBL, 24302601.SBL, STEUN.SBL, 9692.SBL, 9994.SBL, …)
+    // ID_ENTRY,"2": NON-COLLAR and CLOSED-CONTOUR — corpus-verified for both.
+    // Non-collar: 17/17 corpus non-collar files carry it (RND16H7.SBL, STEUN.SBL, …).
+    // Closed-contour: 24302601.SBL line 55, 1224876.SBL line 53 — both carry ID_ENTRY,"2".
     // Open contour does NOT carry ID_ENTRY (226805.SBL, 226810.SBL).
-    if (isNonCollar) {
+    if (isNonCollarLike) {
       workAttr(lines, group, work, 'ID_ENTRY', '2');
     }
 
@@ -415,11 +440,12 @@ function emitJobSub(
   }
 
   if (scheme === 'single') {
-    if (isNonCollar) {
-      // Non-collar single stp: POSX/POSY first, then ID_STP/STPMODE, then STP_PL, DIAMETER.
-      // Corpus order (STEUN.SBL Sub1 lines 55-61, 24302601.SBL lines 57-63):
+    if (isNonCollarLike) {
+      // Non-collar and closed-contour single stp: POSX/POSY first, then ID_STP/STPMODE, then STP_PL, DIAMETER.
+      // Corpus order (STEUN.SBL Sub1 lines 55-61, 24302601.SBL lines 57-63, 1224876.SBL lines 55-61):
       //   CreateStp → POSX(stp) → POSY(stp) → ID_STP(WORK) → ID_STPMODE(WORK)
       //   → ID_STP_PL(stp) → ID_DIAMETER(stp)
+      // 1224876 (c_punch, sepcut 1.0) and 24302601 (c_die, sepcut 2.0) both follow this exact order.
       lines.push(`   ok=JE_CreateStartPoint(WORK,${q(stp1Name)},je_piece,${q(group)},${q(work)})`);
       startAttr(lines, group, work, stp1Name, 'ID_POSX', job.startPoint.x.toFixed(3));
       startAttr(lines, group, work, stp1Name, 'ID_POSY', job.startPoint.y.toFixed(3));

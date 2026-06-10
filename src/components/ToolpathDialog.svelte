@@ -61,6 +61,7 @@
             }}
           >
             <option value="open_contour">open contour</option>
+            <option value="closed_contour">closed contour</option>
             <option value="pocketing">pocket</option>
             <option value="non_collar_contour">non-collar contour</option>
           </select>
@@ -107,7 +108,7 @@
         {#if t.cut.cutType === 'open_contour'}
           <span class="optional-tag">optional for open contours</span>
         {:else}
-          <span class="required-tag">required for pockets</span>
+          <span class="required-tag">required</span>
         {/if}
         {#if !t.piercePoint}
           <span class="auto-tag">(auto)</span>
