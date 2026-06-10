@@ -1,0 +1,286 @@
+import { describe, it, expect } from 'vitest';
+import { projectOntoWalk, splitStepAt } from '../src/chain/split';
+import { normalizeSweep } from '../src/chain/geometry';
+import type { ResolvedStep } from '../src/chain/resolve';
+import type { Entity } from '../src/dxf/types';
+
+// ── helpers ──────────────────────────────────────────────────────────────────
+
+function line(id: string, sx: number, sy: number, ex: number, ey: number): Entity {
+  return { id, type: 'LINE', layer: '0', start: { x: sx, y: sy }, end: { x: ex, y: ey } };
+}
+function arc(id: string, cx: number, cy: number, r: number, sa: number, ea: number): Entity {
+  return { id, type: 'ARC', layer: '0', center: { x: cx, y: cy }, radius: r, startAngle: sa, endAngle: ea };
+}
+function step(entity: Entity, reversed = false): ResolvedStep {
+  return { entity, reversed };
+}
+function dist(a: { x: number; y: number }, b: { x: number; y: number }): number {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+// ── projectOntoWalk ───────────────────────────────────────────────────────────
+
+describe('projectOntoWalk — line walk', () => {
+  // Square: A(0,0)→(10,0), B(10,0)→(10,10), C(10,10)→(0,10), D(0,10)→(0,0)
+  const squareWalk: ResolvedStep[] = [
+    step(line('A', 0, 0, 10, 0)),
+    step(line('B', 10, 0, 10, 10)),
+    step(line('C', 10, 10, 0, 10)),
+    step(line('D', 0, 10, 0, 0)),
+  ];
+
+  it('midpoint of first line: t=0.5, stepIndex=0', () => {
+    const proj = projectOntoWalk(squareWalk, { x: 5, y: -2 });
+    expect(proj.stepIndex).toBe(0);
+    expect(proj.t).toBeCloseTo(0.5, 6);
+    expect(proj.point.x).toBeCloseTo(5, 6);
+    expect(proj.point.y).toBeCloseTo(0, 6);
+    expect(proj.distance).toBeCloseTo(2, 6);
+  });
+
+  it('point past end of line: t=1.0, stepIndex=0, clamped to (10,0)', () => {
+    const proj = projectOntoWalk(squareWalk, { x: 12, y: -1 });
+    // Nearest on step 0 is (10,0); nearest on step 1 is (10,-1 clamped)=(10,0). Tie: stepIndex=0.
+    // Both (10,0) endpoints are step-0-end and step-1-start.
+    // Both produce distance=sqrt(4+1)=sqrt(5). Tie → stepIndex=0.
+    expect(proj.point.x).toBeCloseTo(10, 5);
+    expect(proj.point.y).toBeCloseTo(0, 5);
+  });
+
+  it('point equidistant from two steps: first stepIndex wins', () => {
+    // (5,5) is equidistant from midpoints of step0 (dist=5) and step1 (dist=5).
+    // Actually nearest on step0 = (5,0) dist=5; nearest on step1 = (10,5) dist=5. Tie: step0.
+    const proj = projectOntoWalk(squareWalk, { x: 5, y: 5 });
+    // Both (5,0) on A and (10,5) on B are equidistant. First step wins.
+    expect(proj.stepIndex).toBe(0);
+  });
+
+  it('projection onto last segment (D): reversed entity, result still correct', () => {
+    // Step D: entity goes (0,10)→(0,0), reversed=false. Nearest to (1, 7) is (0,7).
+    const proj = projectOntoWalk(squareWalk, { x: 1, y: 7 });
+    expect(proj.stepIndex).toBe(3);
+    expect(proj.point.x).toBeCloseTo(0, 5);
+    expect(proj.point.y).toBeCloseTo(7, 5);
+    expect(proj.distance).toBeCloseTo(1, 5);
+    // t: traversal of D from (0,10) to (0,0). y=7 is at fraction (10-7)/10=0.3.
+    expect(proj.t).toBeCloseTo(0.3, 5);
+  });
+});
+
+describe('projectOntoWalk — arc step', () => {
+  // Single quarter-arc CCW from angle=0 to angle=PI/2, radius=10, center=(0,0).
+  // Points on the arc: (10,0) at t=0, (0,10) at t=1.
+  const arcWalk: ResolvedStep[] = [
+    step(arc('Q', 0, 0, 10, 0, Math.PI / 2)),
+  ];
+
+  it('point on the arc itself: distance≈0, t≈0.5 at (10cos(PI/4), 10sin(PI/4))', () => {
+    const mid = { x: 10 * Math.cos(Math.PI / 4), y: 10 * Math.sin(Math.PI / 4) };
+    const proj = projectOntoWalk(arcWalk, mid);
+    expect(proj.stepIndex).toBe(0);
+    expect(proj.distance).toBeCloseTo(0, 5);
+    expect(proj.t).toBeCloseTo(0.5, 5);
+  });
+
+  it('point inside the arc: projects to circumference', () => {
+    const proj = projectOntoWalk(arcWalk, { x: 5, y: 5 });
+    expect(proj.distance).toBeGreaterThan(0);
+    expect(proj.point.x).toBeCloseTo(10 * Math.cos(Math.PI / 4), 4);
+    expect(proj.point.y).toBeCloseTo(10 * Math.sin(Math.PI / 4), 4);
+  });
+
+  it('point outside arc span: projects to nearer endpoint', () => {
+    // Point below the arc (angle = -PI/4), nearest endpoint is (10, 0).
+    const proj = projectOntoWalk(arcWalk, { x: 10, y: -3 });
+    expect(proj.t).toBeCloseTo(0, 5);
+    expect(proj.point.x).toBeCloseTo(10, 5);
+    expect(proj.point.y).toBeCloseTo(0, 5);
+  });
+});
+
+// ── splitStepAt — LINE ────────────────────────────────────────────────────────
+
+describe('splitStepAt — LINE (forward)', () => {
+  const s = step(line('L', 0, 0, 10, 0));
+
+  it('t=0.3: halves meet at split point (3,0)', () => {
+    const [a, b] = splitStepAt(s, 0.3);
+    expect(a.entity.type).toBe('LINE');
+    expect(b.entity.type).toBe('LINE');
+    if (a.entity.type !== 'LINE' || b.entity.type !== 'LINE') return;
+    // traversal of a ends at (3,0), traversal of b starts at (3,0)
+    const aEnd = a.reversed ? a.entity.start : a.entity.end;
+    const bStart = b.reversed ? b.entity.end : b.entity.start;
+    expect(dist(aEnd, { x: 3, y: 0 })).toBeCloseTo(0, 6);
+    expect(dist(bStart, { x: 3, y: 0 })).toBeCloseTo(0, 6);
+  });
+
+  it('lengths sum to parent', () => {
+    const [a, b] = splitStepAt(s, 0.3);
+    const parentLen = 10;
+    const lenA = a.entity.type === 'LINE' ? dist(a.entity.start, a.entity.end) : 0;
+    const lenB = b.entity.type === 'LINE' ? dist(b.entity.start, b.entity.end) : 0;
+    expect(lenA + lenB).toBeCloseTo(parentLen, 6);
+  });
+
+  it('synthesised ids are <origId>#a and <origId>#b', () => {
+    const [a, b] = splitStepAt(s, 0.5);
+    expect(a.entity.id).toBe('L#a');
+    expect(b.entity.id).toBe('L#b');
+  });
+});
+
+describe('splitStepAt — LINE (reversed)', () => {
+  // Entity: (0,0)→(10,0); reversed=true means traversal is (10,0)→(0,0).
+  const s = step(line('L', 0, 0, 10, 0), true);
+
+  it('t=0.3: split point is at (7,0) in traversal direction', () => {
+    // Traversal from (10,0) to (0,0); t=0.3 → 3mm from (10,0) → (7,0).
+    const [a, b] = splitStepAt(s, 0.3);
+    if (a.entity.type !== 'LINE' || b.entity.type !== 'LINE') return;
+    // a traverses from (10,0) to (7,0), b from (7,0) to (0,0).
+    const aEnd = a.reversed ? a.entity.start : a.entity.end;
+    const bStart = b.reversed ? b.entity.end : b.entity.start;
+    expect(dist(aEnd, { x: 7, y: 0 })).toBeCloseTo(0, 6);
+    expect(dist(bStart, { x: 7, y: 0 })).toBeCloseTo(0, 6);
+  });
+});
+
+// ── splitStepAt — ARC ────────────────────────────────────────────────────────
+
+describe('splitStepAt — ARC (forward, CCW from 0 to PI)', () => {
+  const arcEntity: Entity = arc('A', 0, 0, 10, 0, Math.PI);
+  const s = step(arcEntity, false); // traversal: CCW, 0→PI, sweep=PI
+
+  it('t=0.5: split at PI/2 (0,10) — top of circle for r=10', () => {
+    const [a, b] = splitStepAt(s, 0.5);
+    expect(a.entity.type).toBe('ARC');
+    expect(b.entity.type).toBe('ARC');
+    if (a.entity.type !== 'ARC' || b.entity.type !== 'ARC') return;
+    // a: from angle=0 to angle=PI/2
+    expect(a.entity.startAngle).toBeCloseTo(0, 6);
+    expect(a.entity.endAngle).toBeCloseTo(Math.PI / 2, 6);
+    // b: from angle=PI/2 to angle=PI
+    expect(b.entity.startAngle).toBeCloseTo(Math.PI / 2, 6);
+    expect(b.entity.endAngle).toBeCloseTo(Math.PI, 6);
+    // halves meet at split point (0,10)
+    const splitPt = { x: 0, y: 10 };
+    const aEndPt = { x: 10 * Math.cos(a.entity.endAngle), y: 10 * Math.sin(a.entity.endAngle) };
+    const bStartPt = { x: 10 * Math.cos(b.entity.startAngle), y: 10 * Math.sin(b.entity.startAngle) };
+    expect(dist(aEndPt, splitPt)).toBeCloseTo(0, 5);
+    expect(dist(bStartPt, splitPt)).toBeCloseTo(0, 5);
+  });
+
+  it('sweeps sum to parent sweep (PI)', () => {
+    const [a, b] = splitStepAt(s, 0.3);
+    if (a.entity.type !== 'ARC' || b.entity.type !== 'ARC') throw new Error();
+    const sweepA = normalizeSweep(a.entity.endAngle - a.entity.startAngle);
+    const sweepB = normalizeSweep(b.entity.endAngle - b.entity.startAngle);
+    expect(sweepA + sweepB).toBeCloseTo(Math.PI, 6);
+  });
+
+  it('arc lengths sum to parent arc length (PI * r = 10PI)', () => {
+    const [a, b] = splitStepAt(s, 0.4);
+    if (a.entity.type !== 'ARC' || b.entity.type !== 'ARC') throw new Error();
+    const lenA = normalizeSweep(a.entity.endAngle - a.entity.startAngle) * a.entity.radius;
+    const lenB = normalizeSweep(b.entity.endAngle - b.entity.startAngle) * b.entity.radius;
+    expect(lenA + lenB).toBeCloseTo(Math.PI * 10, 6);
+  });
+});
+
+describe('splitStepAt — ARC (reversed, CW traversal)', () => {
+  // Entity: CCW from 0→PI; reversed=true → traversal CW from PI back to 0.
+  const arcEntity: Entity = arc('R', 0, 0, 10, 0, Math.PI);
+  const s = step(arcEntity, true);
+
+  it('t=0.5: split at PI/2 — same geometric point but traversal is reversed', () => {
+    const [a, b] = splitStepAt(s, 0.5);
+    // a: traverses CW from angle=PI to PI/2 (first half of CW traversal).
+    // In DXF convention (CCW positive): a goes from PI/2 to PI (startAngle < endAngle, CCW).
+    // But reversed=true means a's traversal is actually the CW direction.
+    expect(a.reversed).toBe(true);
+    expect(b.reversed).toBe(true);
+    if (a.entity.type !== 'ARC' || b.entity.type !== 'ARC') return;
+    // The split point should still be at angle=PI/2 = (0,10).
+    // For reversed arc, t=0.5 of the CW traversal from PI back to 0 lands at PI/2.
+    // a goes from endAngle=PI to splitAngle=PI/2 CW (i.e., DXF arc startAngle=PI/2, endAngle=PI, reversed=true).
+    // b goes from splitAngle=PI/2 to startAngle=0 CW (DXF arc startAngle=0, endAngle=PI/2, reversed=true).
+    const aEndPt = a.reversed
+      ? { x: 10 * Math.cos(a.entity.startAngle), y: 10 * Math.sin(a.entity.startAngle) }
+      : { x: 10 * Math.cos(a.entity.endAngle), y: 10 * Math.sin(a.entity.endAngle) };
+    const bStartPt = b.reversed
+      ? { x: 10 * Math.cos(b.entity.endAngle), y: 10 * Math.sin(b.entity.endAngle) }
+      : { x: 10 * Math.cos(b.entity.startAngle), y: 10 * Math.sin(b.entity.startAngle) };
+    expect(dist(aEndPt, { x: 0, y: 10 })).toBeCloseTo(0, 5);
+    expect(dist(bStartPt, { x: 0, y: 10 })).toBeCloseTo(0, 5);
+  });
+});
+
+// ── splitStepAt — POLYLINE with bulge ────────────────────────────────────────
+
+describe('splitStepAt — LWPOLYLINE with bulge segment', () => {
+  // Two vertices with bulge=1.0 (semicircle CCW): vertices at (0,0) and (2,0).
+  // bulge = tan(theta/4) = 1 → theta/4 = PI/4 → theta = PI (semicircle).
+  // The split at t=0.5 should land at the top of the semicircle.
+  const polyWithBulge: Entity = {
+    id: 'P', type: 'LWPOLYLINE', layer: '0',
+    vertices: [
+      { x: 0, y: 0, bulge: 1.0 },
+      { x: 2, y: 0 },
+    ],
+    closed: false,
+  };
+  const s = step(polyWithBulge, false);
+
+  it('t=0.5: halves meet at the split point (top of semicircle)', () => {
+    const [a, b] = splitStepAt(s, 0.5);
+    expect(a.entity.type).toBe('LWPOLYLINE');
+    expect(b.entity.type).toBe('LWPOLYLINE');
+    if (a.entity.type !== 'LWPOLYLINE' || b.entity.type !== 'LWPOLYLINE') return;
+    // The split point is the midpoint of the arc arc-length — for a CCW semicircle
+    // centered at (1,0) with r=1, the top is at (1,1).
+    const aLastVert = a.entity.vertices[a.entity.vertices.length - 1];
+    const bFirstVert = b.entity.vertices[0];
+    expect(dist(aLastVert, bFirstVert)).toBeCloseTo(0, 5);
+    // Both halves should be near (1,-1) for t=0.5
+    // (positive bulge=1 CCW arc from (0,0) to (2,0) bows downward; center at (1,0)).
+    expect(aLastVert.x).toBeCloseTo(1, 3);
+    expect(aLastVert.y).toBeCloseTo(-1, 3);
+  });
+
+  it('bulge values of halves satisfy bulge = tan(sweep/4)', () => {
+    const [a, b] = splitStepAt(s, 0.5);
+    if (a.entity.type !== 'LWPOLYLINE' || b.entity.type !== 'LWPOLYLINE') return;
+    // Each half is a quarter-circle (sweep=PI/2). bulge = tan(PI/8).
+    const expectedBulge = Math.tan(Math.PI / 8);
+    const bulgeA = a.entity.vertices[0].bulge ?? 0;
+    const bulgeB = b.entity.vertices[0].bulge ?? 0;
+    expect(Math.abs(bulgeA)).toBeCloseTo(expectedBulge, 5);
+    expect(Math.abs(bulgeB)).toBeCloseTo(expectedBulge, 5);
+    // Both CCW → positive bulge.
+    expect(bulgeA).toBeGreaterThan(0);
+    expect(bulgeB).toBeGreaterThan(0);
+  });
+
+  it('arc lengths of halves sum to parent arc length', () => {
+    const [a, b] = splitStepAt(s, 0.3);
+    if (a.entity.type !== 'LWPOLYLINE' || b.entity.type !== 'LWPOLYLINE') return;
+    // Parent: semicircle with chord=2, bulge=1 → r=1, length=PI.
+    const parentLen = Math.PI; // r=1
+    function bulgeArcLen(v0: { x: number; y: number; bulge?: number }, v1: { x: number; y: number }): number {
+      const b = v0.bulge ?? 0;
+      if (b === 0) return dist(v0, v1);
+      const chord = dist(v0, v1);
+      const half = chord / 2;
+      const s = half * Math.abs(b);
+      const r = (half * half + s * s) / (2 * s);
+      return 4 * Math.atan(Math.abs(b)) * r;
+    }
+    const aVerts = a.entity.vertices;
+    const bVerts = b.entity.vertices;
+    const lenA = bulgeArcLen(aVerts[0], aVerts[1]);
+    const lenB = bulgeArcLen(bVerts[0], bVerts[1]);
+    expect(lenA + lenB).toBeCloseTo(parentLen, 5);
+  });
+});

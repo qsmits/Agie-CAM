@@ -1,5 +1,5 @@
 import type { Entity, Point, PolylineVertex } from '../dxf/types';
-import { distance, pointOnCircle, angleOfPoint } from './geometry';
+import { distance, pointOnCircle, angleOfPoint, normalizeSweep, bulgeToArc } from './geometry';
 
 /**
  * Expand entities with touch points along their body into smaller sub-entities,
@@ -230,4 +230,438 @@ function splitClosedPolyline(
     });
   }
   return parts;
+}
+
+// ── Types shared with resolve.ts ─────────────────────────────────────────────
+
+export type ResolvedStepLike = { entity: Entity; reversed: boolean };
+
+export type ProjectionResult = {
+  stepIndex: number;
+  /** Fraction along the TRAVERSAL direction (0 = start of traversal, 1 = end). */
+  t: number;
+  /** The nearest point on the walk geometry. */
+  point: Point;
+  /** Distance from p to point (mm). */
+  distance: number;
+};
+
+// ── projectOntoWalk ───────────────────────────────────────────────────────────
+
+/**
+ * Find the nearest point on `walk` to query point `p`.
+ *
+ * Returns the step index, the traversal-direction fraction t ∈ [0,1],
+ * the nearest world point, and the distance.  Ties go to the lower step index.
+ */
+export function projectOntoWalk(
+  walk: ResolvedStepLike[],
+  p: Point,
+): ProjectionResult {
+  let best: ProjectionResult = { stepIndex: 0, t: 0, point: { x: 0, y: 0 }, distance: Infinity };
+
+  for (let i = 0; i < walk.length; i++) {
+    const r = projectOntoStep(walk[i], p);
+    if (r.distance < best.distance) {
+      best = { stepIndex: i, t: r.t, point: r.point, distance: r.distance };
+    }
+  }
+  return best;
+}
+
+type StepProjection = { t: number; point: Point; distance: number };
+
+function projectOntoStep(step: ResolvedStepLike, p: Point): StepProjection {
+  const e = step.entity;
+  switch (e.type) {
+    case 'LINE':    return projectOntoLine(e, step.reversed, p);
+    case 'ARC':     return projectOntoArc(e, step.reversed, p);
+    case 'CIRCLE':  return projectOntoCircleStep(e, step.reversed, p);
+    case 'LWPOLYLINE':
+    case 'POLYLINE': return projectOntoPolyline(e, step.reversed, p);
+  }
+}
+
+function projectOntoLine(
+  e: Extract<Entity, { type: 'LINE' }>,
+  reversed: boolean,
+  p: Point,
+): StepProjection {
+  const [start, end] = reversed ? [e.end, e.start] : [e.start, e.end];
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-18) {
+    const d = distance(start, p);
+    return { t: 0, point: { x: start.x, y: start.y }, distance: d };
+  }
+  const t = Math.max(0, Math.min(1, ((p.x - start.x) * dx + (p.y - start.y) * dy) / lenSq));
+  const nx = start.x + t * dx;
+  const ny = start.y + t * dy;
+  return { t, point: { x: nx, y: ny }, distance: Math.hypot(p.x - nx, p.y - ny) };
+}
+
+function projectOntoArc(
+  e: Extract<Entity, { type: 'ARC' }>,
+  reversed: boolean,
+  p: Point,
+): StepProjection {
+  // DXF arc is CCW from startAngle to endAngle.
+  // Traversal: forward = CCW (start→end), reversed = CW (end→start).
+  const sweep = normalizeSweep(e.endAngle - e.startAngle); // always positive, CCW sweep of the DXF arc.
+  const entryAngle = reversed ? e.endAngle : e.startAngle;
+
+  // Angle of p relative to center, in [0, 2π).
+  const pAngle = Math.atan2(p.y - e.center.y, p.x - e.center.x);
+
+  // Find the offset from entryAngle in traversal direction.
+  // For forward (CCW): offset = CCW angular distance from startAngle to pAngle.
+  // For reversed (CW): offset = CW angular distance from endAngle to pAngle.
+  let offset: number;
+  if (!reversed) {
+    offset = normalizeSweep(pAngle - e.startAngle);
+  } else {
+    offset = normalizeSweep(e.endAngle - pAngle);
+  }
+
+  if (offset <= sweep) {
+    // p's projection falls within the arc span.
+    const t = sweep > 0 ? offset / sweep : 0;
+    const projAngle = reversed
+      ? e.endAngle - t * sweep
+      : e.startAngle + t * sweep;
+    const px = e.center.x + e.radius * Math.cos(projAngle);
+    const py = e.center.y + e.radius * Math.sin(projAngle);
+    return { t, point: { x: px, y: py }, distance: Math.hypot(p.x - px, p.y - py) };
+  }
+
+  // Outside the arc span: return nearer endpoint.
+  const startPt = pointOnCircle(e.center, e.radius, entryAngle);
+  const exitAngle = reversed ? e.startAngle : e.endAngle;
+  const endPt = pointOnCircle(e.center, e.radius, exitAngle);
+  const dStart = distance(p, startPt);
+  const dEnd = distance(p, endPt);
+  if (dStart <= dEnd) {
+    return { t: 0, point: startPt, distance: dStart };
+  }
+  return { t: 1, point: endPt, distance: dEnd };
+}
+
+function projectOntoCircleStep(
+  e: Extract<Entity, { type: 'CIRCLE' }>,
+  reversed: boolean,
+  p: Point,
+): StepProjection {
+  // Full circle: every point projects to its nearest point on the circumference.
+  const pAngle = Math.atan2(p.y - e.center.y, p.x - e.center.x);
+  const entryAngle = reversed ? 0 : 0; // circle uses 0 as start
+  let offset = normalizeSweep(reversed ? entryAngle - pAngle : pAngle - entryAngle);
+  const t = offset / (2 * Math.PI);
+  const projAngle = reversed ? entryAngle - t * 2 * Math.PI : entryAngle + t * 2 * Math.PI;
+  const px = e.center.x + e.radius * Math.cos(projAngle);
+  const py = e.center.y + e.radius * Math.sin(projAngle);
+  return { t, point: { x: px, y: py }, distance: Math.hypot(p.x - px, p.y - py) };
+}
+
+function projectOntoPolyline(
+  e: Extract<Entity, { type: 'LWPOLYLINE' | 'POLYLINE' }>,
+  reversed: boolean,
+  p: Point,
+): StepProjection {
+  const vs = reversed ? [...e.vertices].reverse() : e.vertices;
+  const n = vs.length;
+  if (n < 2) return { t: 0, point: { x: vs[0]?.x ?? 0, y: vs[0]?.y ?? 0 }, distance: Infinity };
+
+  const segCount = e.closed ? n : n - 1;
+
+  // Build cumulative arc-lengths.
+  const segLens: number[] = [];
+  let total = 0;
+  for (let i = 0; i < segCount; i++) {
+    const a = vs[i];
+    const b = vs[(i + 1) % n];
+    const bulge = reversed ? -(a.bulge ?? 0) : (a.bulge ?? 0);
+    segLens.push(segArcLen(a, b, bulge));
+    total += segLens[i];
+  }
+  if (total < 1e-12) return { t: 0, point: { x: vs[0].x, y: vs[0].y }, distance: distance(p, vs[0]) };
+
+  let best: StepProjection = { t: 0, point: { x: vs[0].x, y: vs[0].y }, distance: Infinity };
+  let cum = 0;
+
+  for (let i = 0; i < segCount; i++) {
+    const a = vs[i];
+    const b = vs[(i + 1) % n];
+    const bulge = reversed ? -(a.bulge ?? 0) : (a.bulge ?? 0);
+    const segResult = bulge === 0
+      ? projectOntoLineSegment(a, b, p)
+      : projectOntoBulgeArc(a, b, bulge, p);
+    const globalT = total > 0 ? (cum + segResult.t * segLens[i]) / total : 0;
+    if (segResult.distance < best.distance) {
+      best = { t: globalT, point: segResult.point, distance: segResult.distance };
+    }
+    cum += segLens[i];
+  }
+  return best;
+}
+
+function projectOntoLineSegment(
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+  p: Point,
+): { t: number; point: Point; distance: number } {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-18) return { t: 0, point: { x: a.x, y: a.y }, distance: distance(p, a) };
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq));
+  const nx = a.x + t * dx;
+  const ny = a.y + t * dy;
+  return { t, point: { x: nx, y: ny }, distance: Math.hypot(p.x - nx, p.y - ny) };
+}
+
+function projectOntoBulgeArc(
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+  bulge: number,
+  p: Point,
+): { t: number; point: Point; distance: number } {
+  const { center, radius, startAngle, endAngle, ccw } = bulgeToArc(a, b, bulge);
+  const sweep = ccw
+    ? normalizeSweep(endAngle - startAngle)
+    : normalizeSweep(startAngle - endAngle);
+  const entryAngle = startAngle; // bulgeToArc always gives startAngle at vertex a
+  const pAngle = Math.atan2(p.y - center.y, p.x - center.x);
+  const offset = ccw
+    ? normalizeSweep(pAngle - entryAngle)
+    : normalizeSweep(entryAngle - pAngle);
+  if (offset <= sweep) {
+    const t = sweep > 0 ? offset / sweep : 0;
+    const projAngle = ccw ? entryAngle + t * sweep : entryAngle - t * sweep;
+    const px = center.x + radius * Math.cos(projAngle);
+    const py = center.y + radius * Math.sin(projAngle);
+    return { t, point: { x: px, y: py }, distance: Math.hypot(p.x - px, p.y - py) };
+  }
+  const startPt = { x: a.x, y: a.y };
+  const endPt = { x: b.x, y: b.y };
+  const dA = distance(p, startPt);
+  const dB = distance(p, endPt);
+  return dA <= dB
+    ? { t: 0, point: startPt, distance: dA }
+    : { t: 1, point: endPt, distance: dB };
+}
+
+function segArcLen(
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+  bulge: number,
+): number {
+  if (bulge === 0) return distance(a, b);
+  const chord = distance(a, b);
+  const half = chord / 2;
+  const s = half * Math.abs(bulge);
+  const r = (half * half + s * s) / (2 * s);
+  return 4 * Math.atan(Math.abs(bulge)) * r;
+}
+
+// ── splitStepAt ───────────────────────────────────────────────────────────────
+
+/**
+ * Split a resolved walk step at traversal-direction fraction `t` (0 < t < 1).
+ * Returns [stepA, stepB] where:
+ *   - stepA traverses from the step's traversal start to the split point.
+ *   - stepB traverses from the split point to the step's traversal end.
+ * Synthesised entity ids: `<origId>#a` and `<origId>#b`.
+ * CIRCLE steps are not supported and will throw.
+ */
+export function splitStepAt(
+  step: ResolvedStepLike,
+  t: number,
+): [ResolvedStepLike, ResolvedStepLike] {
+  const e = step.entity;
+  const rev = step.reversed;
+  switch (e.type) {
+    case 'LINE':    return splitLineStep(e, rev, t);
+    case 'ARC':     return splitArcStep(e, rev, t);
+    case 'CIRCLE':  throw new Error('splitStepAt: CIRCLE steps cannot be split (use lone-circle override path)');
+    case 'LWPOLYLINE':
+    case 'POLYLINE': return splitPolylineStep(e, rev, t);
+  }
+}
+
+function splitLineStep(
+  e: Extract<Entity, { type: 'LINE' }>,
+  reversed: boolean,
+  t: number,
+): [ResolvedStepLike, ResolvedStepLike] {
+  const [start, end] = reversed ? [e.end, e.start] : [e.start, e.end];
+  const splitPt: Point = {
+    x: start.x + t * (end.x - start.x),
+    y: start.y + t * (end.y - start.y),
+  };
+  if (!reversed) {
+    const entA: Extract<Entity, { type: 'LINE' }> = { ...e, id: `${e.id}#a`, start: e.start, end: splitPt };
+    const entB: Extract<Entity, { type: 'LINE' }> = { ...e, id: `${e.id}#b`, start: splitPt, end: e.end };
+    return [{ entity: entA, reversed: false }, { entity: entB, reversed: false }];
+  } else {
+    // Reversed: traversal goes e.end → e.start.  Split at t means we travel t*len from e.end.
+    // stepA: from e.end to splitPt (reversed traversal of the sub-line [splitPt→e.end]).
+    // stepB: from splitPt to e.start (reversed traversal of [e.start→splitPt]).
+    const entA: Extract<Entity, { type: 'LINE' }> = { ...e, id: `${e.id}#a`, start: splitPt, end: e.end };
+    const entB: Extract<Entity, { type: 'LINE' }> = { ...e, id: `${e.id}#b`, start: e.start, end: splitPt };
+    return [{ entity: entA, reversed: true }, { entity: entB, reversed: true }];
+  }
+}
+
+function splitArcStep(
+  e: Extract<Entity, { type: 'ARC' }>,
+  reversed: boolean,
+  t: number,
+): [ResolvedStepLike, ResolvedStepLike] {
+  const sweep = normalizeSweep(e.endAngle - e.startAngle);
+  // Split angle in DXF coordinates (CCW = positive angle direction).
+  const splitAngle = reversed
+    ? e.endAngle - t * sweep   // CW traversal: from endAngle stepping backwards
+    : e.startAngle + t * sweep; // CCW traversal: from startAngle stepping forwards
+  if (!reversed) {
+    const entA: Extract<Entity, { type: 'ARC' }> = { ...e, id: `${e.id}#a`, startAngle: e.startAngle, endAngle: splitAngle };
+    const entB: Extract<Entity, { type: 'ARC' }> = { ...e, id: `${e.id}#b`, startAngle: splitAngle, endAngle: e.endAngle };
+    return [{ entity: entA, reversed: false }, { entity: entB, reversed: false }];
+  } else {
+    // CW traversal: stepA covers the CW segment from e.endAngle to splitAngle.
+    // In DXF coords: entA's CCW arc is from splitAngle to e.endAngle (reversed gives CW traversal).
+    const entA: Extract<Entity, { type: 'ARC' }> = { ...e, id: `${e.id}#a`, startAngle: splitAngle, endAngle: e.endAngle };
+    const entB: Extract<Entity, { type: 'ARC' }> = { ...e, id: `${e.id}#b`, startAngle: e.startAngle, endAngle: splitAngle };
+    return [{ entity: entA, reversed: true }, { entity: entB, reversed: true }];
+  }
+}
+
+function splitPolylineStep(
+  e: Extract<Entity, { type: 'LWPOLYLINE' | 'POLYLINE' }>,
+  reversed: boolean,
+  t: number,
+): [ResolvedStepLike, ResolvedStepLike] {
+  const vs = reversed ? [...e.vertices].reverse() : e.vertices;
+  const n = vs.length;
+  const segCount = e.closed ? n : n - 1;
+
+  // Build cumulative lengths.
+  const segLens: number[] = [];
+  let total = 0;
+  for (let i = 0; i < segCount; i++) {
+    const a = vs[i];
+    const b = vs[(i + 1) % n];
+    const bulge = reversed ? -(a.bulge ?? 0) : (a.bulge ?? 0);
+    const len = segArcLen(a, b, bulge);
+    segLens.push(len);
+    total += len;
+  }
+
+  const targetLen = t * total;
+  let cum = 0;
+  let splitSegIdx = segCount - 1;
+  let segT = 1;
+
+  for (let i = 0; i < segCount; i++) {
+    const next = cum + segLens[i];
+    if (next >= targetLen || i === segCount - 1) {
+      splitSegIdx = i;
+      segT = segLens[i] > 0 ? (targetLen - cum) / segLens[i] : 0;
+      break;
+    }
+    cum += segLens[i];
+  }
+
+  const segA = vs[splitSegIdx];
+  const segB = vs[(splitSegIdx + 1) % n];
+  const bulge = reversed ? -(segA.bulge ?? 0) : (segA.bulge ?? 0);
+
+  // Compute the geometric split point on this segment.
+  let splitPt: { x: number; y: number; bulge?: number };
+  let halfBulge: number;  // |bulge| for the first half
+
+  if (bulge === 0) {
+    splitPt = { x: segA.x + segT * (segB.x - segA.x), y: segA.y + segT * (segB.y - segA.y) };
+    halfBulge = 0;
+  } else {
+    // Split a bulge arc at fraction segT.
+    const arc = bulgeToArc(segA, segB, bulge);
+    const arcSweep = arc.ccw
+      ? normalizeSweep(arc.endAngle - arc.startAngle)
+      : normalizeSweep(arc.startAngle - arc.endAngle);
+    const splitArcAngle = arc.ccw
+      ? arc.startAngle + segT * arcSweep
+      : arc.startAngle - segT * arcSweep;
+    const sx = arc.center.x + arc.radius * Math.cos(splitArcAngle);
+    const sy = arc.center.y + arc.radius * Math.sin(splitArcAngle);
+    splitPt = { x: sx, y: sy };
+    // Bulge of each half: bulge = tan(theta/4), theta = included angle of half.
+    // First half sweep = segT * arcSweep, second = (1 - segT) * arcSweep.
+    const sign = arc.ccw ? 1 : -1;
+    halfBulge = Math.tan(sign * segT * arcSweep / 4);
+  }
+
+  // Build vertex arrays for the two halves.
+  // First half: vs[0..splitSegIdx] then splitPt.
+  // Second half: splitPt then vs[splitSegIdx+1..end].
+
+  // Vertices for partA (in traversal order, forward direction).
+  const vertsA: Array<{ x: number; y: number; bulge?: number }> = [];
+  for (let i = 0; i <= splitSegIdx; i++) {
+    const bv = reversed ? -(vs[i].bulge ?? 0) : (vs[i].bulge ?? 0);
+    vertsA.push({ x: vs[i].x, y: vs[i].y, bulge: bv !== 0 ? bv : undefined });
+  }
+  // Override bulge of the segment being split: first half's bulge.
+  if (bulge !== 0) {
+    vertsA[vertsA.length - 1].bulge = halfBulge;
+  } else {
+    delete vertsA[vertsA.length - 1].bulge;
+  }
+  vertsA.push({ x: splitPt.x, y: splitPt.y });
+
+  // Vertices for partB (in traversal order, forward direction).
+  const secondHalfBulge = bulge !== 0
+    ? (() => {
+        const arc = bulgeToArc(segA, segB, bulge);
+        const arcSweep = arc.ccw
+          ? normalizeSweep(arc.endAngle - arc.startAngle)
+          : normalizeSweep(arc.startAngle - arc.endAngle);
+        const sign = arc.ccw ? 1 : -1;
+        return Math.tan(sign * (1 - segT) * arcSweep / 4);
+      })()
+    : 0;
+
+  const vertsB: Array<{ x: number; y: number; bulge?: number }> = [];
+  vertsB.push({ x: splitPt.x, y: splitPt.y, bulge: secondHalfBulge !== 0 ? secondHalfBulge : undefined });
+  for (let i = splitSegIdx + 1; i < n; i++) {
+    const bv = reversed ? -(vs[i].bulge ?? 0) : (vs[i].bulge ?? 0);
+    vertsB.push({ x: vs[i].x, y: vs[i].y, bulge: bv !== 0 ? bv : undefined });
+  }
+
+  // If reversed, we need to convert traversal-order vertices back to DXF order.
+  // The traversal-order vertices are in forward-traversal coordinates (because
+  // we reversed vs at the start). The resulting entities must store DXF
+  // vertices (non-reversed) with reversed=true flag restored.
+  const toEntityVerts = (tv: typeof vertsA): typeof vertsA =>
+    reversed ? [...tv].reverse().map((v, i, arr) => {
+      // When reversing vertex order, bulge signs flip and the bulge attribute
+      // moves to the preceding vertex (now the next in DXF order).
+      const nextBulge = i > 0 ? -(arr[i - 1].bulge ?? 0) : 0;
+      return { x: v.x, y: v.y, bulge: nextBulge !== 0 ? nextBulge : undefined };
+    }) : tv;
+
+  const entA: Extract<Entity, { type: 'LWPOLYLINE' | 'POLYLINE' }> = {
+    ...e, id: `${e.id}#a`,
+    vertices: toEntityVerts(vertsA),
+    closed: false,
+  };
+  const entB: Extract<Entity, { type: 'LWPOLYLINE' | 'POLYLINE' }> = {
+    ...e, id: `${e.id}#b`,
+    vertices: toEntityVerts(vertsB),
+    closed: false,
+  };
+  return [
+    { entity: entA, reversed },
+    { entity: entB, reversed },
+  ];
 }
