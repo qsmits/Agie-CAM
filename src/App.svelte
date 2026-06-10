@@ -394,7 +394,8 @@
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     if (e.key === 'Escape') {
       if (helpOpen) { helpOpen = false; e.preventDefault(); return; }
-      snapSource = null; uiStore.close(); e.preventDefault();
+      if (uiStore.closeTop()) { e.preventDefault(); return; }
+      snapSource = null; e.preventDefault();
     }
     if (e.key === 'n' || e.key === 'N') { toolpathsStore.create(); e.preventDefault(); }
     if (e.key === 'r' || e.key === 'R') {
@@ -470,7 +471,9 @@
       <ToolpathList {onLocateIssue} />
     </div>
     <div class="viewer-pane">
-      <ToolpathDialog />
+      {#each uiStore.openDialogs.filter((d) => d.kind === 'toolpath') as ref (ref.key)}
+        <ToolpathDialog toolpathId={ref.toolpathId!} />
+      {/each}
       <PieceDialog />
       {#if documentStore.doc}
         {@const skipped = documentStore.doc.skipped}

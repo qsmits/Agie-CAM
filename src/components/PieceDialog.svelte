@@ -21,7 +21,7 @@
   ];
   const WIRE_TYPES = ['Cobra Cut A','Cobra Cut D','Berco Cut','Cobra Cut S','Tungsten','Molybden','CCW','SP Wire'];
 
-  let open = $derived(uiStore.open === 'piece');
+  let open = $derived(uiStore.isOpen('piece'));
   let p = $derived(pieceStore.setup);
 
   function parseThread(s: string): { type: string; diameter: number } {
@@ -36,7 +36,7 @@
   function setWireDiameter(d: number) { if (!Number.isFinite(d) || d <= 0) return; p.thread = `${wireType} ${d}`; }
 </script>
 
-<FloatingDialog kind="piece" title="Piece setup" open={open} onClose={() => uiStore.close()}>
+<FloatingDialog dialogKey="piece" title="Piece setup" {open} onClose={() => uiStore.close('piece')}>
   {#if PROFILE_ENTRIES.length > 1}
     <div class="row">
       <label class="col-2">

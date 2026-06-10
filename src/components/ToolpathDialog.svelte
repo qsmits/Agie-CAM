@@ -11,15 +11,14 @@
   import { autoPiercePoint } from '../chain/pierce';
   import { resolvedWalkOrientation } from '../chain/orientation';
 
+  /** ID of the toolpath this instance displays. */
+  let { toolpathId }: { toolpathId: string } = $props();
+
   const store = toolpathsStore;
   const PRESET_NAMES = Object.keys(QUALITY_PRESETS);
 
-  let open = $derived(uiStore.open === 'toolpath');
-  let t = $derived(
-    uiStore.toolpathId
-      ? store.toolpaths.find((x) => x.id === uiStore.toolpathId) ?? null
-      : null,
-  );
+  let dialogKey = $derived(`tp:${toolpathId}`);
+  let t = $derived(store.toolpaths.find((x) => x.id === toolpathId) ?? null);
 
   /** The auto pierce position for the current toolpath (used in 'reset to auto' hint). */
   let autoPierceDisplay = $derived.by(() => {
@@ -35,10 +34,10 @@
 </script>
 
 <FloatingDialog
-  kind="toolpath"
+  {dialogKey}
   title={t ? (t.name || 'Toolpath') + ' — settings' : 'Toolpath settings'}
-  open={open && t !== null}
-  onClose={() => uiStore.close()}
+  open={t !== null}
+  onClose={() => uiStore.close(dialogKey)}
 >
   {#if t}
     <!-- CUT -->
