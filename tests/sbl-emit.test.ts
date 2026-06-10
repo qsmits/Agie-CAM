@@ -435,7 +435,9 @@ describe('emitSbl', () => {
 
   it('emits start point with chain start coordinates and pierce diameter', () => {
     const s = emitSbl(piece, [job1]);
-    expect(s).toContain(`STARTPOINT,SETATTR,je_piece,"TEST","TEST1","stp1",ID_POSX,"-3.000"`);
+    // Corpus minimal-decimal format: -3 → "-3.0", -6.485 → "-6.485".
+    // (Corpus: 226805.SBL stp1 POSX "0.5", STRIP.SBL stp1 POSX "0"; never toFixed(3) for coords.)
+    expect(s).toContain(`STARTPOINT,SETATTR,je_piece,"TEST","TEST1","stp1",ID_POSX,"-3.0"`);
     expect(s).toContain(`STARTPOINT,SETATTR,je_piece,"TEST","TEST1","stp1",ID_POSY,"-6.485"`);
     expect(s).toContain(`STARTPOINT,SETATTR,je_piece,"TEST","TEST1","stp1",ID_STP_PL,"4"`);
     // Diameter uses minimal-decimal format: 2.3 → "2.3" not "2.300" (corpus style)
@@ -982,5 +984,114 @@ describe('open-contour sepCut > 0 emits exit point — controller error 442 guar
     // NO exit point — corpus does not have one for non-collar
     expect(s).not.toContain('ID_STPEXIT');
     expect(s).not.toContain('stp2');
+  });
+});
+
+// ── T-ENTRYMODE-ORDER: ENTRYMODE must come AFTER ID_THREAD for non-pocket cycles (FIX 2) ──
+// Corpus verified: all three non-pocket types share the same block order:
+//   ID_PUNCH → ID_WORKCOND → [blank] → JE_CreateQuality → ID_QUALITY → ID_THREAD → [blank]
+//   → ID_ENTRYMODE → …
+// Pocket is unchanged: ENTRYMODE is emitted BEFORE the quality block.
+describe('ENTRYMODE ordering — cycle-dependent (FIX 2, corpus-verified)', () => {
+  it('OPEN CONTOUR: ENTRYMODE appears AFTER ID_THREAD (corpus: 226805.SBL)', () => {
+    const s = emitSbl(piece, [job1]);
+    const lines = s.split('\r\n');
+    const thread    = lines.findIndex(l => l.includes('WORK') && l.includes('ID_THREAD'));
+    const entrymode = lines.findIndex(l => l.includes('ID_ENTRYMODE'));
+    expect(thread).toBeGreaterThanOrEqual(0);
+    expect(entrymode).toBeGreaterThan(thread);
+  });
+
+  it('NON-COLLAR: ENTRYMODE appears AFTER ID_THREAD (corpus: STEUN.SBL, 24302601.SBL)', () => {
+    const s = emitSbl(piece, [{
+      ...job1,
+      cut: { ...job1.cut, cutType: 'non_collar_contour', comp: 'die' },
+    }]);
+    const lines = s.split('\r\n');
+    const thread    = lines.findIndex(l => l.includes('WORK') && l.includes('ID_THREAD'));
+    const entrymode = lines.findIndex(l => l.includes('ID_ENTRYMODE'));
+    expect(thread).toBeGreaterThanOrEqual(0);
+    expect(entrymode).toBeGreaterThan(thread);
+  });
+
+  it('POCKET ROUGH: ENTRYMODE appears BEFORE JE_CreateQuality (corpus: 237239.SBL Sub1)', () => {
+    const s = emitSbl(piece, [{
+      ...job1,
+      cut: { ...job1.cut, cutType: 'pocketing', comp: 'die' },
+      passIndex: 1, passOf: 2,
+    }]);
+    const lines = s.split('\r\n');
+    const entrymode = lines.findIndex(l => l.includes('ID_ENTRYMODE'));
+    const quality   = lines.findIndex(l => l.includes('JE_CreateQuality'));
+    expect(entrymode).toBeGreaterThanOrEqual(0);
+    expect(quality).toBeGreaterThan(entrymode);
+  });
+
+  it('POCKET FINISH: ENTRYMODE appears BEFORE JE_CreateQuality (corpus: 237239.SBL Sub2)', () => {
+    const s = emitSbl(piece, [{
+      ...job1,
+      cut: { ...job1.cut, cutType: 'pocketing', comp: 'die' },
+      passIndex: 2, passOf: 2,
+    }]);
+    const lines = s.split('\r\n');
+    const entrymode = lines.findIndex(l => l.includes('ID_ENTRYMODE'));
+    const quality   = lines.findIndex(l => l.includes('JE_CreateQuality'));
+    expect(entrymode).toBeGreaterThanOrEqual(0);
+    expect(quality).toBeGreaterThan(entrymode);
+  });
+
+  it('OPEN CONTOUR: EXITMODE also appears AFTER ID_THREAD (corpus: 226805.SBL has EXITMODE after ENTRYMODE)', () => {
+    const s = emitSbl(piece, [job1]);
+    const lines = s.split('\r\n');
+    const thread    = lines.findIndex(l => l.includes('WORK') && l.includes('ID_THREAD'));
+    const exitmode  = lines.findIndex(l => l.includes('ID_EXITMODE'));
+    expect(thread).toBeGreaterThanOrEqual(0);
+    expect(exitmode).toBeGreaterThan(thread);
+  });
+
+  it('NON-COLLAR: no EXITMODE emitted (single-stp, corpus: STEUN.SBL, 24302601.SBL)', () => {
+    const s = emitSbl(piece, [{
+      ...job1,
+      cut: { ...job1.cut, cutType: 'non_collar_contour', comp: 'die' },
+    }]);
+    // Non-collar has no exit mode — uses single stp scheme
+    expect(s).not.toContain('ID_EXITMODE');
+  });
+});
+
+// ── T-STP-COORDS: startpoint POSX/POSY use minimal-decimal format (FIX 3) ─────
+// Corpus: "0" (24302601:58-59), "0.5","8.0" (226805), "0","-14.0" (STRIP).
+// Never toFixed(3) for startpoint coordinates.
+describe('Startpoint POSX/POSY minimal-decimal format (FIX 3)', () => {
+  it('open-contour: whole-number coord → minimal decimal ("−3" → "−3.0")', () => {
+    const s = emitSbl(piece, [job1]); // startPoint: { x: -3, y: -6.485 }
+    expect(s).toContain('stp1",ID_POSX,"-3.0"');
+    expect(s).not.toContain('stp1",ID_POSX,"-3.000"');
+  });
+
+  it('open-contour: fractional coord keeps all significant decimals ("−6.485" → "−6.485")', () => {
+    const s = emitSbl(piece, [job1]);
+    expect(s).toContain('stp1",ID_POSY,"-6.485"');
+  });
+
+  it('non-collar: zero coord → "0" not "0.000" or "0.0" (corpus: 24302601 stp1 POSX "0")', () => {
+    const nc: SblJob = { ...job1, cut: { ...job1.cut, cutType: 'non_collar_contour', comp: 'die' }, startPoint: { x: 0, y: 0 } };
+    const s = emitSbl(piece, [nc]);
+    expect(s).toContain('stp1",ID_POSX,"0"');
+    expect(s).not.toContain('stp1",ID_POSX,"0.000"');
+    expect(s).not.toContain('stp1",ID_POSX,"0.0"');
+  });
+
+  it('non-collar: non-zero coord → minimal decimal (165 → "165.0")', () => {
+    const nc: SblJob = { ...job1, cut: { ...job1.cut, cutType: 'non_collar_contour', comp: 'die' }, startPoint: { x: 165, y: -35 } };
+    const s = emitSbl(piece, [nc]);
+    expect(s).toContain('stp1",ID_POSX,"165.0"');
+    expect(s).toContain('stp1",ID_POSY,"-35.0"');
+  });
+
+  it('open-contour exit stp2: also minimal-decimal format', () => {
+    const s = emitSbl(piece, [job1]); // same start/exit point in v1
+    expect(s).toContain('stp2",ID_POSX,"-3.0"');
+    expect(s).not.toContain('stp2",ID_POSX,"-3.000"');
   });
 });

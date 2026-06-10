@@ -47,7 +47,13 @@ function assertFinite(n: number, label: string): number {
 /**
  * Format a number for ID_HEIGHT — always 3 decimal places, no exponential
  * notation.  Throws on non-finite input.
- * Corpus: RND16H7.SBL "40.000", 24302601.SBL "13.113".
+ *
+ * This format is HEIGHT-ONLY.  Do NOT use it for POSX/POSY start-point coords —
+ * those use fmtMinDecimal (corpus: "0", "7.0", "8.12", "-14.0", "0.5").
+ *
+ * Corpus height evidence: RND16H7.SBL "40.000", 24302601.SBL ID_HEIGHT "13.113".
+ * (The value "13.113" that appears in 24302601.SBL is the piece HEIGHT, not a
+ * start-point coordinate — the stp1 coords on lines 58-59 of that file are "0","0".)
  */
 function fmtFixed3(n: number, label: string): string {
   assertFinite(n, label);
@@ -380,26 +386,38 @@ function emitJobSub(
   workAttr(lines, group, work, 'ID_PUNCH', punch, /* literalValue */ true);
 
   if (!isPocket) {
-    // WORKCOND: present on non-pocket cycles (open contour, non-collar, closed-contour).
-    // Corpus: non-collar uses "2" (STEUN.SBL, RND16H7.SBL); open contour uses "1" (226805.SBL).
-    // Closed-contour: 24302601.SBL uses "1", 1224876.SBL uses "2" — the two reference files
-    // differ.  We use "1" for closed_contour (matching 24302601, the die-comp specimen).
-    // This is a technology/machining parameter that should become user-selectable later.
-    const workcond = isNonCollar ? '2' : isClosedContour ? '1' : '1';
+    // WORKCOND: present on non-pocket cycles (open, non-collar, closed-contour).
+    //
+    // Corpus variance — NO derivable rule found (four examples, all four cycle variants):
+    //   Open contour:  226805.SBL → "1",  STEUN/0224888 open portion → "2"   (both exist)
+    //   Non-collar:    STEUN.SBL  → "2",  0224888.SBL → "2"                  (both "2")
+    //   Closed standard: 24302601.SBL → "1" (die),  1224876.SBL → "2" (punch)
+    //
+    // WORKCOND varies across the corpus independently of cycle type; it appears to be a
+    // per-job operator or technology setting, not a cycle-derived value.  Our values below
+    // are deterministic stand-ins pending machine observation:
+    //   non-collar → "2" (majority of corpus non-collar files)
+    //   open and closed_contour → "1" (matches die-side corpus exemplars)
+    //
+    // TODO: expose WORKCOND as a user-settable field once machine behavior is observed.
+    const workcond = isNonCollar ? '2' : '1';
     workAttr(lines, group, work, 'ID_WORKCOND', workcond);
   }
 
-  // Entry/exit mode (pocket rough emits both; pocket finish only entry; non-collar only entry)
-  workAttr(lines, group, work, 'ID_ENTRYMODE', ENTRY_MODE_SBL[job.cut.entry.mode], true);
-  if (scheme === 'entry_exit') {
-    workAttr(lines, group, work, 'ID_EXITMODE', ENTRY_MODE_SBL[job.cut.exit.mode], true);
-  }
-
   if (isPocket) {
-    // Pocket: WORK-level ID_POSX/POSY appear right after ENTRYMODE/EXITMODE,
-    // before the blank line that precedes JE_CreateQuality.
-    // Corpus: 237239.SBL Sub1 lines 41-42, 206292.SBL Sub1 lines 41-42 (rough);
-    //         237239.SBL Sub2 lines 82-83, 206292.SBL Sub2 lines 82-83 (finish).
+    // Pocket: ENTRYMODE/EXITMODE are emitted BEFORE the quality block, then POSX/POSY.
+    //
+    // Corpus order (237239.SBL Sub1 lines 38-42, 206292.SBL Sub1 lines 38-42 — pocket rough;
+    //               237239.SBL Sub2 lines 79-83, 206292.SBL Sub2 lines 79-83 — pocket finish):
+    //   ID_PUNCH → ID_ENTRYMODE → ID_EXITMODE → ID_POSX → ID_POSY → [blank] → JE_CreateQuality
+    //
+    // Pocket rough emits both ENTRYMODE and EXITMODE; pocket finish only ENTRYMODE.
+    workAttr(lines, group, work, 'ID_ENTRYMODE', ENTRY_MODE_SBL[job.cut.entry.mode], true);
+    if (scheme === 'entry_exit') {
+      workAttr(lines, group, work, 'ID_EXITMODE', ENTRY_MODE_SBL[job.cut.exit.mode], true);
+    }
+    // WORK-level ID_POSX/POSY right after ENTRYMODE/EXITMODE, before the blank/quality.
+    // Corpus: 237239.SBL Sub1 lines 41-42, 237239.SBL Sub2 lines 82-83.
     workAttr(lines, group, work, 'ID_POSX', '0');
     workAttr(lines, group, work, 'ID_POSY', '0');
   }
@@ -410,8 +428,25 @@ function emitJobSub(
   workAttr(lines, group, work, 'ID_THREAD', piece.thread);
 
   if (!isPocket) {
-    // Non-pocket attributes only
+    // Non-pocket (open, non-collar, closed-contour):
+    // ENTRYMODE/EXITMODE come AFTER the quality block (QUALITY + THREAD).
+    //
+    // Corpus order — identical across all three non-pocket cycle types:
+    //   226805.SBL (open):         WORKCOND → [blank] → Quality → QUALITY → THREAD → [blank]
+    //                               → ENTRYMODE → EXITMODE → HEIGHT → …
+    //   STEUN.SBL / 24302601.SBL (non-collar):
+    //                               WORKCOND → [blank] → Quality → QUALITY → THREAD → [blank]
+    //                               → ENTRYMODE → HEIGHT → …
+    //   1224876.SBL (closed-contour, same body as non-collar):
+    //                               WORKCOND → [blank] → Quality → QUALITY → THREAD → [blank]
+    //                               → ENTRYMODE → HEIGHT → …
     lines.push(BLANK);
+    workAttr(lines, group, work, 'ID_ENTRYMODE', ENTRY_MODE_SBL[job.cut.entry.mode], true);
+    if (!isNonCollarLike) {
+      // Open contour only — non-collar and closed-contour have no EXITMODE (single-stp).
+      // Corpus: 226805.SBL emits ID_EXITMODE after ID_ENTRYMODE; non-collar/closed do not.
+      workAttr(lines, group, work, 'ID_EXITMODE', ENTRY_MODE_SBL[job.cut.exit.mode], true);
+    }
     workAttr(lines, group, work, 'ID_HEIGHT', fmtFixed3(piece.height, 'piece.height'));
     workAttr(lines, group, work, 'ID_POSX', '0');
     workAttr(lines, group, work, 'ID_POSY', '0');
@@ -447,8 +482,12 @@ function emitJobSub(
       //   → ID_STP_PL(stp) → ID_DIAMETER(stp)
       // 1224876 (c_punch, sepcut 1.0) and 24302601 (c_die, sepcut 2.0) both follow this exact order.
       lines.push(`   ok=JE_CreateStartPoint(WORK,${q(stp1Name)},je_piece,${q(group)},${q(work)})`);
-      startAttr(lines, group, work, stp1Name, 'ID_POSX', job.startPoint.x.toFixed(3));
-      startAttr(lines, group, work, stp1Name, 'ID_POSY', job.startPoint.y.toFixed(3));
+      // STARTPOINT POSX/POSY: minimal-decimal format matching corpus.
+      // Corpus: 24302601.SBL lines 58-59 → "0","0"; 1224876.SBL → "0","0";
+      //         STEUN.SBL Sub1 → "0","0"; STEUN.SBL Sub3 → "165.0","-35.0".
+      // fmtMinDecimal(0) → "0" ✓; fmtMinDecimal(7) → "7.0" ✓; fmtMinDecimal(8.12) → "8.12" ✓.
+      startAttr(lines, group, work, stp1Name, 'ID_POSX', fmtMinDecimal(job.startPoint.x, 'startPoint.x'));
+      startAttr(lines, group, work, stp1Name, 'ID_POSY', fmtMinDecimal(job.startPoint.y, 'startPoint.y'));
       workAttr(lines, group, work, 'ID_STP', stp1Name);
       workAttr(lines, group, work, 'ID_STPMODE', 'c_work', true);
       startAttr(lines, group, work, stp1Name, 'ID_STP_PL', AGIE_DEFAULT_STARTPOINT_PLANE);
@@ -470,8 +509,9 @@ function emitJobSub(
       lines.push(`   ok=JE_CreateStartPoint(WORK,${q(stp1Name)},je_piece,${q(group)},${q(work)})`);
       workAttr(lines, group, work, 'ID_STP', stp1Name);
       workAttr(lines, group, work, 'ID_STPMODE', 'c_work', true);
-      startAttr(lines, group, work, stp1Name, 'ID_POSX', job.startPoint.x.toFixed(3));
-      startAttr(lines, group, work, stp1Name, 'ID_POSY', job.startPoint.y.toFixed(3));
+      // Pocket-finish POSX/POSY: corpus uses minimal-decimal (237239.SBL: "-2.0", "22.5").
+      startAttr(lines, group, work, stp1Name, 'ID_POSX', fmtMinDecimal(job.startPoint.x, 'startPoint.x'));
+      startAttr(lines, group, work, stp1Name, 'ID_POSY', fmtMinDecimal(job.startPoint.y, 'startPoint.y'));
       startAttr(lines, group, work, stp1Name, 'ID_DIAMETER', fmtMinDecimal(job.cut.pierceDiameter, 'pierceDiameter'));
       workAttr(lines, group, work, 'ID_POSX', '0');
       workAttr(lines, group, work, 'ID_POSY', '0');
@@ -501,27 +541,29 @@ function emitJobSub(
     lines.push(`   ok=JE_CreateStartPoint(WORK,${q(stp1Name)},je_piece,${q(group)},${q(work)})`);
 
     if (!isPocket) {
-      // Open contour: POSX/POSY first, then STPENTRY/STPOPEN, then STP_PL and DIAMETER
-      startAttr(lines, group, work, stp1Name, 'ID_POSX', job.startPoint.x.toFixed(3));
-      startAttr(lines, group, work, stp1Name, 'ID_POSY', job.startPoint.y.toFixed(3));
+      // Open contour: POSX/POSY first (minimal-decimal), then STPENTRY/STPOPEN, then STP_PL and DIAMETER.
+      // Corpus: 226805.SBL stp1 → "0.5","8.0"; STRIP.SBL stp1 → "0","-14.0" (fmtMinDecimal(0)="0" ✓).
+      startAttr(lines, group, work, stp1Name, 'ID_POSX', fmtMinDecimal(job.startPoint.x, 'startPoint.x'));
+      startAttr(lines, group, work, stp1Name, 'ID_POSY', fmtMinDecimal(job.startPoint.y, 'startPoint.y'));
       workAttr(lines, group, work, 'ID_STPENTRY', stp1Name);
       workAttr(lines, group, work, 'ID_STPOPEN', 'c_work', true);
       startAttr(lines, group, work, stp1Name, 'ID_STP_PL', AGIE_DEFAULT_STARTPOINT_PLANE);
       startAttr(lines, group, work, stp1Name, 'ID_DIAMETER', fmtMinDecimal(job.cut.pierceDiameter, 'pierceDiameter'));
     } else {
-      // Pocket rough: STPENTRY/STPOPEN first, then POSX/POSY (no STP_PL, no DIAMETER on stp1)
+      // Pocket rough: STPENTRY/STPOPEN first, then POSX/POSY (minimal-decimal), no STP_PL, no DIAMETER on stp1.
+      // Corpus: 237239.SBL stp1 → "-2.0","22.5".
       workAttr(lines, group, work, 'ID_STPENTRY', stp1Name);
       workAttr(lines, group, work, 'ID_STPOPEN', 'c_work', true);
-      startAttr(lines, group, work, stp1Name, 'ID_POSX', job.startPoint.x.toFixed(3));
-      startAttr(lines, group, work, stp1Name, 'ID_POSY', job.startPoint.y.toFixed(3));
+      startAttr(lines, group, work, stp1Name, 'ID_POSX', fmtMinDecimal(job.startPoint.x, 'startPoint.x'));
+      startAttr(lines, group, work, stp1Name, 'ID_POSY', fmtMinDecimal(job.startPoint.y, 'startPoint.y'));
     }
 
     // Exit start point (same coordinates by default in v1: one drilled hole).
     lines.push(`   ok=JE_CreateStartPoint(WORK,${q(stp2Name)},je_piece,${q(group)},${q(work)})`);
     workAttr(lines, group, work, 'ID_STPEXIT', stp2Name);
     workAttr(lines, group, work, 'ID_STPOPEX', 'c_work', true);
-    startAttr(lines, group, work, stp2Name, 'ID_POSX', job.startPoint.x.toFixed(3));
-    startAttr(lines, group, work, stp2Name, 'ID_POSY', job.startPoint.y.toFixed(3));
+    startAttr(lines, group, work, stp2Name, 'ID_POSX', fmtMinDecimal(job.startPoint.x, 'startPoint.x'));
+    startAttr(lines, group, work, stp2Name, 'ID_POSY', fmtMinDecimal(job.startPoint.y, 'startPoint.y'));
 
     if (isPocket) {
       // Pocket rough: DIAMETER on stp2 (corpus: 237239.SBL, 206292.SBL)

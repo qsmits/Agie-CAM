@@ -70,8 +70,9 @@ describe('export: manual vs auto pierce produce same SBL stp1 treatment', () => 
     });
     if (!('kind' in files)) {
       const sbl = files.get('TEST.SBL') ?? '';
-      expect(sbl).toContain('5.000');
-      expect(sbl).toContain('-5.000');
+      // Corpus minimal-decimal format: 5 → "5.0", -5 → "-5.0" (not toFixed(3)).
+      expect(sbl).toContain('5.0');
+      expect(sbl).toContain('-5.0');
     }
   });
 });

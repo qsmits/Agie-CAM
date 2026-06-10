@@ -102,18 +102,22 @@ Verify in this order:
 2. **Geometry preview matches expectations, including compensation side.**
    Verify the wire offset is on the side you intended (punch/die vs
    left/right).
-3. **Two accepted structural divergences from corpus SBLs to watch:**
+3. **One accepted structural divergence from corpus SBLs to watch:**
    - This tool always creates a `GROUP` object even for non-pocket cycles.
      Corpus SBLs attach the `WORK` directly without an enclosing `GROUP`.
-   - `ENTRYMODE` / `EXITMODE` are emitted before the quality block. Corpus
-     puts them after `ID_THREAD`.
-   If the load fails or attributes are rejected, check these first.
-4. **Multi-pass: verify per-pass controller behavior.** Multi-pass exports
+   If the load fails or attributes are rejected, check this first.
+4. **Observe what `ID_WORKCOND` value the controller's job editor shows/expects
+   for each cycle type.** Corpus jobs vary between "1" and "2" with no
+   derivable rule from cycle type or compensation side — the value appears to
+   be a per-job operator or technology setting. The emitter uses "2" for
+   non-collar and "1" for all other non-pocket cycles as deterministic
+   stand-ins.
+5. **Multi-pass: verify per-pass controller behavior.** Multi-pass exports
    currently write byte-identical ISO geometry for every pass (same lead-in,
    same contour). Real corpus passes have different geometry (rough vs finish
    lead-ins). Confirm that the controller generates sane per-pass behavior
    from identical geometry before relying on multi-pass output.
-5. **Travel limits are validated for extent only** (350 × 250 mm strokes).
+6. **Travel limits are validated for extent only** (350 × 250 mm strokes).
    Table placement is the operator's responsibility.
 
 ## Requirements

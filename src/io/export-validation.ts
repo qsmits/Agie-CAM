@@ -327,16 +327,29 @@ export function validateToolpathExport(
     // Reuses the same validateNonCollarPiercePoint / validatePocketPiercePoint
     // since the underlying geometry check (inside vs outside) is identical.
     if (!isDegenerate && resolved.kind === 'closed' && isFinitePoint(piercePoint)) {
-      // Determine orientation for left/right explicit comp
+      // Determine orientation for left/right explicit comp.
       const ori = resolvedWalkOrientation(resolved);
-      const ccwForPierce = ori?.ccw ?? true;
-      // pierceInsideExpected: die/none → true, punch → false, left/right via ccw
-      // (same as pierce.ts pierceInsideExpected)
-      const insideExpected = closedContourPierceInsideExpected(cut.comp, ccwForPierce);
-      if (insideExpected) {
-        errors.push(...validatePocketPiercePoint(resolved, piercePoint, diameter));
+      // die and punch don't need ccw — pierceInsideExpected is winding-independent for those.
+      // Only left/right require ccw to determine inside/outside expectation.
+      // Fail closed if orientation is indeterminate and comp is left/right.
+      if ((cut.comp === 'left' || cut.comp === 'right') && ori === null) {
+        errors.push(
+          'cannot determine contour winding for left/right compensation side check — ' +
+          'check for overlapping or near-zero-area contour segments',
+        );
       } else {
-        errors.push(...validateNonCollarPiercePoint(resolved, piercePoint, diameter));
+        // For die/punch/none: ccw value is irrelevant (pierceInsideExpected returns a constant).
+        // For left/right with valid orientation: use ori.ccw.
+        // ori?.ccw defaults to true only for die/punch/none (where ccw is not used).
+        const ccwForPierce = ori?.ccw ?? true;
+        // pierceInsideExpected: die/none → true, punch → false, left/right via ccw
+        // (same as pierce.ts pierceInsideExpected)
+        const insideExpected = closedContourPierceInsideExpected(cut.comp, ccwForPierce);
+        if (insideExpected) {
+          errors.push(...validatePocketPiercePoint(resolved, piercePoint, diameter));
+        } else {
+          errors.push(...validateNonCollarPiercePoint(resolved, piercePoint, diameter));
+        }
       }
     }
   }
