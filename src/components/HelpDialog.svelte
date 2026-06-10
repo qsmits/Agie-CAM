@@ -8,12 +8,7 @@
   let { open = false, onClose }: { open?: boolean; onClose?: () => void } = $props();
   let page = $state<Page>('keyboard');
 
-  function onKey(e: KeyboardEvent) {
-    if (open && e.key === 'Escape') onClose?.();
-  }
 </script>
-
-<svelte:window onkeydown={onKey} />
 
 {#if open}
   <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -84,6 +79,15 @@
           </ul>
           <h4>Piece setup</h4>
           <dl>
+            <dt>post-processor</dt>
+            <dd>Controls the formatting flavour for the emitted
+                <code>.ISO</code> files. The only current profile is
+                <strong>Agie Classic</strong>: optional
+                <code>( WORKNAME.ISO )</code> comment header, N-numbers
+                start at <code>N0001</code> stepping by 1 (zero-padded to 4
+                digits), compact coordinates with trailing zeros trimmed,
+                lines end with <code>" ;"</code>.</dd>
+
             <dt>name</dt><dd>Used as the .SBL filename and job name on the controller (ID_NOMEOBJ).</dd>
             <dt>height (mm)</dt><dd>Workpiece thickness (ID_HEIGHT). Used for taper and feed-rate calculations.</dd>
             <dt>material</dt><dd>Code from the machine technology database (ID_MATERIAL). E.g. 0001 = cold-die steel, 0011 = copper.</dd>
@@ -95,22 +99,83 @@
           <h4>Toolpath cut setup</h4>
           <dl>
             <dt>cut</dt><dd>open contour: wire enters from outside the workpiece. pocket: wire pierces inside a closed contour (slug inside discarded). non-collar: closed contour where the enclosed region is the kept part (c_punch).</dd>
+
+            <dt>punch/die</dt>
+            <dd>
+              Operator intent for wire-diameter compensation:
+              <strong>punch</strong> = keep the inside of the contour (wire
+              outside); <strong>die</strong> = keep the outside (wire inside);
+              <strong>none</strong> = no compensation. The actual
+              <code>ID_PUNCH</code> value emitted to the SBL is derived from
+              this <em>plus</em> the chain traversal direction (CCW vs CW):
+              <ul>
+                <li>CCW + punch → <code>c_right</code> (= <code>c_punch</code> in JESCRIPT.SBH)</li>
+                <li>CCW + die → <code>c_left</code> (= <code>c_die</code>)</li>
+                <li>CW + punch → <code>c_left</code></li>
+                <li>CW + die → <code>c_right</code></li>
+              </ul>
+              The dashed offset preview in the viewer shows which side the
+              wire actually ends up on. If it's wrong, press <kbd>R</kbd> to
+              reverse direction and the side flips automatically.
+            </dd>
+
             <dt>compensation</dt><dd>punch/die = intent-based (derived from chain direction). left/right = explicit pass-through. Refer to the offset preview dashes; press R to reverse direction and flip the side.</dd>
             <dt>tab (sepCut)</dt><dd>Slug-retention tab length in mm (ID_SEPCUT). 0 disables.</dd>
             <dt>passes</dt><dd>1–4 cut passes. First pass = rough for pockets; later = finish skim.</dd>
             <dt>entry / exit length</dt><dd>Overshoot length past contour entry/exit point in mm (ID_COMMPOINTENTRY / ID_COMMPOINTEXIT).</dd>
+
+            <dt>pierce ⌀</dt>
+            <dd>Diameter of the starter hole you drill before running the
+                EDM job. Wire must be threaded through this hole. Maps to
+                <code>ID_DIAMETER</code> on the start point. Also appears in
+                the drilling sheet.</dd>
+
+            <dt>pierce X / pierce Y</dt>
+            <dd>Explicit pierce hole coordinates (DXF frame). Blank means
+                AUTO-placed from lead-in settings (entry mode, direction,
+                and length). Filled means an off-contour pierce —
+                the machine will lead in from this point to the contour via
+                its <code>c_entlib</code> entry strategy.
+                Cmd+click in the viewer also sets these.</dd>
+
+            <dt>quality / params</dt>
+            <dd>
+              Surface-quality preset name plus six structured fields
+              (three numbers + three T/F flags) that get serialised into a
+              comma-separated string when the SBL is emitted. From the dump
+              samples:
+              <ul>
+                <li><code>QN1</code> → <code>0.04,1.50,1.00,F,F,F</code> — fine finish</li>
+                <li><code>Contour</code> → <code>0.04,1.50,1.00,F,F,F</code> — general open contour</li>
+                <li><code>Ra07</code> → <code>0.70,12.50,5.00,F,F,F</code> — rough, larger machining allowance</li>
+              </ul>
+              Selecting a preset name fills all six fields; you can then
+              tweak any individually for a one-off variant. The first number
+              is roughness target Ra (μm), the second is the machining
+              allowance (μm) that drives multi-pass strategy, the third
+              controls cut sequencing. The three flags (A/B/C) and the
+              sequencing field's full meaning are not documented in the
+              sources we have — every sample SBL ships them as
+              <code>1.00, F, F, F</code>. The machine's controller
+              automatically generates rough + skim + finish passes from these
+              parameters — we don't author them per pass.
+            </dd>
           </dl>
           <h4>SBL constants quick reference</h4>
           <table>
             <thead><tr><th>Constant</th><th>Value</th><th>Meaning</th></tr></thead>
             <tbody>
-              <tr><td><code>c_left</code></td><td>"T"</td><td>Wire on left of travel (= c_die)</td></tr>
-              <tr><td><code>c_right</code></td><td>"F"</td><td>Wire on right of travel (= c_punch)</td></tr>
-              <tr><td><code>c_entlib</code></td><td>"1"</td><td>Auto entry from library</td></tr>
+              <tr><td><code>c_left</code></td><td>"T"</td><td>Wire on left of travel (= <code>c_die</code>, <code>c_open</code>)</td></tr>
+              <tr><td><code>c_right</code></td><td>"F"</td><td>Wire on right of travel (= <code>c_punch</code>, <code>c_close</code>)</td></tr>
+              <tr><td><code>c_punch</code></td><td>"F"</td><td>Operator-intent alias for right</td></tr>
+              <tr><td><code>c_die</code></td><td>"T"</td><td>Operator-intent alias for left</td></tr>
+              <tr><td><code>c_entlib</code></td><td>"1"</td><td>Auto entry/exit from library (default)</td></tr>
               <tr><td><code>c_entper</code></td><td>"2"</td><td>Perpendicular entry</td></tr>
               <tr><td><code>c_enttan</code></td><td>"3"</td><td>Tangential entry</td></tr>
+              <tr><td><code>c_normal</code></td><td>"4"</td><td>Normal cut cycle (open contour)</td></tr>
               <tr><td><code>c_pocketing</code></td><td>"16"</td><td>Pocketing cycle</td></tr>
-              <tr><td><code>c_work</code></td><td>"4"</td><td>Start-point mode: for work</td></tr>
+              <tr><td><code>c_work</code></td><td>"4"</td><td>Start-point mode: for the work itself</td></tr>
+              <tr><td><code>c_radius_rm</code> / <code>_sv</code> / <code>_rf</code></td><td>"1"/"3"/"2"</td><td>Entry/exit radius types</td></tr>
             </tbody>
           </table>
 

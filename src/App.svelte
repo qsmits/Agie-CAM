@@ -393,7 +393,10 @@
     }
     // All other shortcuts require focus outside inputs.
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-    if (e.key === 'Escape') { snapSource = null; uiStore.close(); e.preventDefault(); }
+    if (e.key === 'Escape') {
+      if (helpOpen) { helpOpen = false; e.preventDefault(); return; }
+      snapSource = null; uiStore.close(); e.preventDefault();
+    }
     if (e.key === 'n' || e.key === 'N') { toolpathsStore.create(); e.preventDefault(); }
     if (e.key === 'r' || e.key === 'R') {
       const a = toolpathsStore.active();
