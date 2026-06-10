@@ -1,7 +1,7 @@
 {
   "name": "agie-processor",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.6.0",
   "description": "CAM tool for older Agie wire EDM machines",
   "author": "Quinten Smits",
   "main": "electron/main.cjs",
