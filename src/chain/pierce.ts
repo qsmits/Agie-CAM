@@ -120,32 +120,30 @@ export function wasteSideNormal(
 /**
  * Determine whether the pierce point should be INSIDE the closed contour.
  *
- * Die / pocket (waste-side = inside): pierce hole must be inside.
- *   die/CCW → c_left  → inside ✓
- *   die/CW  → c_right → the kerf sits inside the pocket boundary; pierce inside.
- *   (For explicit left/right on a closed chain the caller cannot know inside vs.
- *    outside without orientation — we conservatively check: if the uncorrected
- *    point is on the waste side the placement is already valid; skip extra check.)
+ * Die / pocket: the wire waste is always inside the contour, so the pierce
+ * hole must be drilled inside — regardless of walk direction (CCW or CW).
+ *   die/CCW → c_left  (kerf left  of travel → waste inside) → pierce inside ✓
+ *   die/CW  → c_right (kerf right of travel → waste inside) → pierce inside ✓
  *
- * Punch / non_collar (waste-side = outside): pierce hole must be outside.
+ * Punch: the wire waste is always outside the contour.
+ *   punch/CCW → c_right → waste outside → pierce outside ✓
+ *   punch/CW  → c_left  → waste outside → pierce outside ✓
  *
- * The simple heuristic: resolve the SBL comp side.
- *   c_left  (waste left)  → die scenario → pierce inside.
- *   c_right (waste right) → punch scenario → pierce outside.
+ * Explicit 'left'/'right': intent is unknown without knowing the orientation.
+ * We derive it from ccw:
+ *   For a CCW contour, left-of-travel points inward → 'left' ⟹ inside = true.
+ *   For a CW  contour, left-of-travel points outward → 'left' ⟹ inside = false.
+ *   'right' is the complement: inside = !ccw.
  *
- * For explicit 'left'/'right' comp we cannot know inside vs. outside without
- * walking the orientation, so we skip containment (return null).
+ * `comp='none'` is silently mapped to 'die' (same safety-net as wasteSideNormal).
  */
-function pierceInsideExpected(comp: CutSetup['comp'], ccw: boolean): boolean | null {
-  if (comp === 'left' || comp === 'right') {
-    // Explicit side: we don't have enough context to determine inside/outside
-    // without knowing the physical intent. Skip containment check.
-    return null;
-  }
-  const sblSide = resolveCompSide(comp === 'none' ? 'die' : comp, ccw);
-  // c_left → die → pierce inside the contour (inside the hole).
-  // c_right → punch → pierce outside the contour.
-  return sblSide === 'c_left';
+export function pierceInsideExpected(comp: CutSetup['comp'], ccw: boolean): boolean {
+  if (comp === 'die' || comp === 'none') return true;
+  if (comp === 'punch') return false;
+  // comp === 'left' | 'right'
+  // CCW contour: left-of-travel is inward; CW contour: left-of-travel is outward.
+  if (comp === 'left') return ccw;
+  return !ccw; // 'right'
 }
 
 /**
@@ -232,14 +230,6 @@ export function autoPiercePoint(
 
   // ── Closed chains: containment-aware retry ──────────────────────────────────
   const wantInside = pierceInsideExpected(cut.comp, ccw);
-
-  if (wantInside === null) {
-    // Explicit left/right comp: skip containment check, use uncorrected formula.
-    if (mode === 'perpendicular') {
-      return candidatePerp(start, n, R);
-    }
-    return candidateTangent(start, n, t, R);
-  }
 
   const MAX_HALVINGS = 4;
   const closedResolved = resolved; // TypeScript narrowing

@@ -168,7 +168,7 @@
     flex-shrink: 0;
   }
   .chevron.open { transform: rotate(90deg); }
-  .title { font-weight: 600; font-size: 0.9rem; flex: 1; }
+  .title { font-weight: 600; font-size: 0.9rem; flex: 1; color: #333; }
   .new-btn {
     font-size: 0.75rem; padding: 0.1rem 0.4rem;
     background: rgba(255,255,255,0.7); color: #222;

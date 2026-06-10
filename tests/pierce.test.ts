@@ -6,6 +6,7 @@ import {
   tangentAtChainStart,
   autoPiercePoint,
   resolvePiercePoint,
+  pierceInsideExpected,
 } from '../src/chain/pierce';
 import type { ResolvedClosed, ResolvedOpen } from '../src/chain/resolve';
 import type { CutSetup } from '../src/sbl/types';
@@ -382,14 +383,19 @@ describe('resolvePiercePoint', () => {
 // The halving ladder should find a valid inside point.
 
 /**
- * Build a closed CCW "pill" contour:
- *   bottom arc: center=(0,0), r=1.5, from −π/2 (0,−1.5) CCW to +π/2 (0,+1.5)
- *   top arc:    center=(0,3), r=1.5, from +π/2 (0,+4.5) CCW to +3π/2 (0,+1.5)
+ * Build a closed CCW "pill" contour composed of two semicircular arcs, both
+ * centred on the origin with r=1.5 mm:
  *
- * Chain start = (0, −1.5) (bottommost point), tangent = (+1, 0) rightward.
- * Die comp, CCW → waste side = left = +y → full uncorrected tangent pierce
- * (with R=3) lands at (0,−1.5) + (0,1)*3 − (1,0)*3 = (−3, 1.5), which is
- * OUTSIDE the 3-mm-wide pill.
+ *   arc_right: center=(0,0), r=1.5, CCW from −π/2 to +π/2  — right half of circle
+ *   arc_left:  center=(0,0), r=1.5, CCW from +π/2 to −π/2  — left  half of circle
+ *
+ * Together they trace a full circle CCW, giving a closed contour with maximum
+ * inscribed radius 1.5 mm. The two-arc construction avoids the lone-circle
+ * fast-path in autoPiercePoint.
+ *
+ * Chain start = (0, −1.5), tangent = (+1, 0) rightward.
+ * Key test property: entryLength R=3 > r=1.5, so the uncorrected tangent pierce
+ * (at (−3, 1.5)) lands outside — the halving ladder must correct it.
  */
 function makeTightArcPillCCW(): ResolvedClosed {
   const PI = Math.PI;
@@ -402,57 +408,26 @@ function makeTightArcPillCCW(): ResolvedClosed {
     ],
     walk: [
       {
-        // Bottom arc: center=(0,0), r=1.5, CCW from −π/2 to π/2 (right half)
         entity: {
           type: 'ARC',
-          id: 'arc_bottom',
+          id: 'arc_right',
           layer: '0',
           center: { x: 0, y: 0 },
           radius: 1.5,
           startAngle: -PI / 2,
-          endAngle:   PI / 2,
+          endAngle:    PI / 2,
         },
         reversed: false,
       },
       {
-        // Top arc: center=(0,3), r=1.5, CCW from π/2 to 3π/2 (left half)
-        // At π/2 relative to center(0,3): point = (0, 3+1.5) = (0, 4.5) — too high;
-        // adjust: start=π/2 means point (1.5cos(π/2)+0, 1.5sin(π/2)+3) = (0, 4.5).
-        // We want the top arc to go from (0, 1.5) back to (0, -1.5)... hmm.
-        //
-        // Actually let's use a simpler pill: just two arcs sharing endpoints at
-        // (0, -1.5) and (0, 1.5):
-        //   arc_right: center=(0,0), r=1.5, CCW from -π/2 to π/2 → right half
-        //   arc_left:  center=(0,0) WON'T WORK — would trace the same circle.
-        //
-        // Use two offset centers:
-        //   arc_right: center=(−d, 0), r=sqrt(d²+2.25), ... complex.
-        //
-        // Simplest closed CCW shape with a tight arc at start:
-        //   Top half: center=(0,0), r=1.5, CCW from π/2 to 3π/2 → left half
-        //   traversal goes from (0,1.5) CCW through (−1.5,0) to (0,−1.5).
-        //
-        // That gives us a full CIRCLE of r=1.5. But we want TWO arcs so there's
-        // no lone-circle fast-path.  Use two semicircles with centers offset:
-        //   arc_right: center=(0.75,0), r=?, endpoints (0,−1.5),(0,1.5) — messy.
-        //
-        // Use a simple rectangle-like shape with very tight rounded ends.
-        // Easier: just use a rect chain where chain start is on an ARC entity of
-        // small radius. Use an ARC as the first entity.
-        //
-        // FINAL design: two arcs, centers at (0,0):
-        //   arc_right: center=(0,0) r=1.5, CCW startAngle=−π/2 → endAngle=π/2
-        //   arc_left:  center=(0,0) r=1.5, CCW startAngle=π/2  → endAngle=3π/2
-        // Together they trace the full circle CCW → closed & valid.
-        // Chain start = (0,−1.5), tangent = (+1,0), local radius = 1.5.
         entity: {
           type: 'ARC',
-          id: 'arc_top',
+          id: 'arc_left',
           layer: '0',
           center: { x: 0, y: 0 },
           radius: 1.5,
           startAngle:  PI / 2,
-          endAngle:   -PI / 2,  // i.e. 3π/2 = −π/2 in [−π,π] — full left half CCW
+          endAngle:   -PI / 2, // = 3π/2 — left half CCW
         },
         reversed: false,
       },
@@ -568,5 +543,153 @@ describe('autoPiercePoint — containment-aware retry for tight-arc pockets', ()
     const p = autoPiercePoint(r, cut, true);
     expect(p.x).toBeCloseTo(0);
     expect(p.y).toBeCloseTo(-5);
+  });
+});
+
+// ── CW pill fixture ──────────────────────────────────────────────────────────
+//
+// The CCW pill mirrored to CW by reversing both arc traversals (reversed=true).
+// Geometry is identical (same center, same radius), but the walk direction is
+// clockwise: chain start = (0, −1.5), tangent = (−1, 0) leftward.
+//
+// die/CW: waste side is always inside → pierce must be INSIDE.
+// punch/CW: waste side is always outside → pierce must be OUTSIDE.
+
+function makeTightArcPillCW(): ResolvedClosed {
+  const PI = Math.PI;
+  return {
+    kind: 'closed',
+    startPoint: { x: 0, y: -1.5 },
+    nodePoints: [
+      { x: 0, y: -1.5 },
+      { x: 0, y:  1.5 },
+    ],
+    walk: [
+      {
+        // arc_right reversed: traversal starts at endAngle=π/2, walks CW to −π/2.
+        // Tangent at endAngle=π/2 reversed = (sin(π/2), -cos(π/2)) = (1, 0)... wait.
+        // Actually we want the CW walk to start at (0,−1.5) moving leftward (−1,0).
+        // Reversed arc_right: entity startAngle=−π/2, endAngle=π/2, reversed=true →
+        // traversal begins at endAngle=π/2, point (0,1.5), tangent = (sin(π/2),−cos(π/2))=(1,0).
+        // That starts at the wrong point. Use reversed arc_left instead:
+        // arc_left entity: startAngle=π/2, endAngle=−π/2, reversed=true →
+        // traversal begins at endAngle=−π/2, point (0,−1.5), CW tangent = (sin(−π/2),−cos(−π/2)) = (−1,0) ✓
+        entity: {
+          type: 'ARC',
+          id: 'arc_left_cw',
+          layer: '0',
+          center: { x: 0, y: 0 },
+          radius: 1.5,
+          startAngle:  PI / 2,
+          endAngle:   -PI / 2,
+        },
+        reversed: true,
+      },
+      {
+        // arc_right reversed: entity startAngle=−π/2, endAngle=π/2, reversed=true →
+        // traversal starts at (0,1.5) CW to (0,−1.5), closing the loop.
+        entity: {
+          type: 'ARC',
+          id: 'arc_right_cw',
+          layer: '0',
+          center: { x: 0, y: 0 },
+          radius: 1.5,
+          startAngle: -PI / 2,
+          endAngle:    PI / 2,
+        },
+        reversed: true,
+      },
+    ],
+  };
+}
+
+// ── pierceInsideExpected unit tests ──────────────────────────────────────────
+
+describe('pierceInsideExpected', () => {
+  it('die/CCW → true (waste always inside)', () => {
+    expect(pierceInsideExpected('die', true)).toBe(true);
+  });
+  it('die/CW → true (waste always inside, regardless of direction)', () => {
+    expect(pierceInsideExpected('die', false)).toBe(true);
+  });
+  it("none/CCW → true (none mapped to die)", () => {
+    expect(pierceInsideExpected('none', true)).toBe(true);
+  });
+  it("none/CW → true (none mapped to die)", () => {
+    expect(pierceInsideExpected('none', false)).toBe(true);
+  });
+  it('punch/CCW → false (waste always outside)', () => {
+    expect(pierceInsideExpected('punch', true)).toBe(false);
+  });
+  it('punch/CW → false (waste always outside, regardless of direction)', () => {
+    expect(pierceInsideExpected('punch', false)).toBe(false);
+  });
+  it('left/CCW → true (left-of-travel is inward for CCW contour)', () => {
+    expect(pierceInsideExpected('left', true)).toBe(true);
+  });
+  it('left/CW → false (left-of-travel is outward for CW contour)', () => {
+    expect(pierceInsideExpected('left', false)).toBe(false);
+  });
+  it('right/CCW → false (right-of-travel is outward for CCW contour)', () => {
+    expect(pierceInsideExpected('right', true)).toBe(false);
+  });
+  it('right/CW → true (right-of-travel is inward for CW contour)', () => {
+    expect(pierceInsideExpected('right', false)).toBe(true);
+  });
+});
+
+// ── CW regression tests ───────────────────────────────────────────────────────
+
+describe('autoPiercePoint — CW contour regressions (F1 fix)', () => {
+  it('regression: die/CW tangent, tight arc → pierce INSIDE pill (was OUTSIDE before fix)', () => {
+    // die/CW: the old code resolved c_right → wantInside=false (wrong).
+    // Fixed: die always → wantInside=true, so halving ladder targets inside.
+    const resolved = makeTightArcPillCW();
+    const cut: CutSetup = {
+      ...DEFAULT_CUT,
+      comp: 'die',
+      entry: { mode: 'tangent', leadLength: 3 },
+    };
+    const pierce = autoPiercePoint(resolved, cut, /* ccw */ false);
+    const inside = isInsideClosedChain(pierce, resolved);
+    expect(inside, 'die/CW pierce must be inside the contour').toBe(true);
+  });
+
+  it('regression: die/CW perpendicular, tight arc → pierce INSIDE pill', () => {
+    const resolved = makeTightArcPillCW();
+    const cut: CutSetup = {
+      ...DEFAULT_CUT,
+      comp: 'die',
+      entry: { mode: 'perpendicular', leadLength: 3 },
+    };
+    const pierce = autoPiercePoint(resolved, cut, /* ccw */ false);
+    const inside = isInsideClosedChain(pierce, resolved);
+    expect(inside, 'die/CW perpendicular pierce must be inside the contour').toBe(true);
+  });
+
+  it('regression: punch/CW tangent, tight arc → pierce OUTSIDE pill (was INSIDE before fix)', () => {
+    // punch/CW: the old code resolved c_left → wantInside=true (wrong).
+    // Fixed: punch always → wantInside=false, so halving ladder targets outside.
+    const resolved = makeTightArcPillCW();
+    const cut: CutSetup = {
+      ...DEFAULT_CUT,
+      comp: 'punch',
+      entry: { mode: 'tangent', leadLength: 3 },
+    };
+    const pierce = autoPiercePoint(resolved, cut, /* ccw */ false);
+    const inside = isInsideClosedChain(pierce, resolved);
+    expect(inside, 'punch/CW pierce must be outside the contour').toBe(false);
+  });
+
+  it('regression: punch/CW perpendicular → pierce OUTSIDE pill', () => {
+    const resolved = makeTightArcPillCW();
+    const cut: CutSetup = {
+      ...DEFAULT_CUT,
+      comp: 'punch',
+      entry: { mode: 'perpendicular', leadLength: 3 },
+    };
+    const pierce = autoPiercePoint(resolved, cut, /* ccw */ false);
+    const inside = isInsideClosedChain(pierce, resolved);
+    expect(inside, 'punch/CW perpendicular pierce must be outside the contour').toBe(false);
   });
 });

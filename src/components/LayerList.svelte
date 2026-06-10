@@ -85,7 +85,7 @@
     width: 0.8rem; text-align: center;
   }
   .chevron.open { transform: rotate(90deg); }
-  .title { font-weight: 600; font-size: 0.9rem; }
+  .title { font-weight: 600; font-size: 0.9rem; color: #333; }
   .hidden-tag {
     margin-left: 0.4rem;
     font-weight: 400;

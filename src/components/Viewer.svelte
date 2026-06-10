@@ -729,8 +729,8 @@
 </div>
 
 <style>
-  .viewer-frame { flex: 1; width: 100%; min-height: 0; display: block; position: relative; }
-  .viewer { display: block; background: #fafafa; border: 1px solid #ddd; touch-action: none; user-select: none; overscroll-behavior: contain; }
+  .viewer-frame { position: absolute; inset: 0; display: block; }
+  .viewer { display: block; width: 100%; height: 100%; background: #fafafa; border: 1px solid #ddd; touch-action: none; user-select: none; overscroll-behavior: contain; }
   .hud {
     position: absolute; top: 6px; left: 6px;
     display: flex; align-items: center; gap: 0.5rem;

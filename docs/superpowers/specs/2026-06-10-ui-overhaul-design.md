@@ -103,3 +103,11 @@ Global `?` opens it — exempt from the "ignore shortcuts while typing" guard. E
 | Pierce | Auto for all modes + free drag + snap-back reset |
 | Highlight | Halo glow only, normal stroke width |
 | Architecture | Incremental extraction; tiny `ui` store; rebuild later if needed |
+
+## Revisions after first hands-on test (user feedback, 2026-06-10)
+
+| Original decision | Revised to |
+|---|---|
+| Only one floating dialog open at a time | Multiple dialogs open simultaneously (piece + N toolpath dialogs) for side-by-side comparison; cascaded default positions; click brings to front; Esc closes topmost first |
+| Opaque sidebar column (340–380px) | Fusion-style floating translucent blocks (PieceCard / Toolpaths / Layers) over a full-width canvas; Toolpaths and Layers collapsible, Layers collapsed by default |
+| — (bug found in test) | ✕ close button was dead: header drag pointerdown swallowed the click; fixed by excluding the button from drag start |
