@@ -42,7 +42,7 @@
 
   type ClickModifiers = { shift: boolean; alt: boolean };
 
-  let { doc, toolpathColors = {}, overlays = [], focusTarget = null, activeEntityIds, activeHaloColor, activeToolpathId, onEntityClick, onEntityDelete, onStartPick, onPiercePick, onSelectToolpath, onEntityDblClick, onPierceSet, onStartProject }: {
+  let { doc, toolpathColors = {}, overlays = [], focusTarget = null, activeEntityIds, activeHaloColor, activeToolpathId, onEntityClick, onEntityDelete, onStartPick, onPiercePick, onSelectToolpath, onEntityDblClick, onPierceSet, onStartProject, onStartSet }: {
     doc: DxfDocument;
     toolpathColors?: Record<string, string>;
     /** One overlay per toolpath.  All rendered; the active one carries
