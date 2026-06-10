@@ -396,6 +396,30 @@ describe('validateToolpathExport — comp none rejection (A8)', () => {
 });
 
 // ---------------------------------------------------------------------------
+// A9: punch/die compensation requires a closed contour
+// ---------------------------------------------------------------------------
+
+describe('validateToolpathExport — punch/die on open_contour (A9)', () => {
+  it('rejects comp=punch on open_contour (would throw in resolveCompSide)', () => {
+    const t = toolpath({ cut: { ...baseCut, cutType: 'open_contour', comp: 'punch' }, piercePoint: null });
+    const errors = validateToolpathExport(t, openResolved(), { x: 0, y: 0 });
+    expect(errors.some((e) => e.includes("punch/die compensation requires a closed contour"))).toBe(true);
+  });
+
+  it('rejects comp=die on open_contour (would throw in resolveCompSide)', () => {
+    const t = toolpath({ cut: { ...baseCut, cutType: 'open_contour', comp: 'die' }, piercePoint: null });
+    const errors = validateToolpathExport(t, openResolved(), { x: 0, y: 0 });
+    expect(errors.some((e) => e.includes("punch/die compensation requires a closed contour"))).toBe(true);
+  });
+
+  it('accepts comp=left on open_contour (no closed-contour requirement)', () => {
+    const t = toolpath({ cut: { ...baseCut, cutType: 'open_contour', comp: 'left' }, piercePoint: null });
+    const errors = validateToolpathExport(t, openResolved(), { x: 0, y: 0 });
+    expect(errors.filter((e) => e.includes('punch/die compensation requires a closed contour'))).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // A5: Duplicate entity membership (validateCrossToolpaths)
 // ---------------------------------------------------------------------------
 

@@ -39,7 +39,7 @@
               sets up the piece (material, height, wire), creates one
               <code>WORK</code> block per toolpath × pass, and calls
               <code>JE_ClosePiece</code> at the end.</li>
-          <li>One <code>&lt;workname&gt;.iso</code> per toolpath (or per pass for
+          <li>One <code>&lt;workname&gt;.ISO</code> per toolpath (or per pass for
               multi-pass) — the pure G-code geometry.</li>
         </ul>
         <p>
@@ -57,7 +57,7 @@
         <dl>
           <dt>post-processor</dt>
           <dd>Controls the formatting flavour for the emitted
-              <code>.iso</code> files. The only current profile is
+              <code>.ISO</code> files. The only current profile is
               <strong>Agie Classic</strong>: optional
               <code>( WORKNAME.ISO )</code> comment header, N-numbers
               start at <code>N0001</code> stepping by 1 (zero-padded to 4

@@ -190,6 +190,17 @@ export function validateToolpathExport(
     );
   }
 
+  // --- A9: punch/die compensation requires a closed contour ---
+  // resolveCompSide('punch'/'die', undefined) throws because open chains have
+  // ccw === undefined — there is no orientation to resolve against.  Catch this
+  // at validation time so the export returns a structured error instead of an
+  // uncaught exception.
+  if (resolved.kind === 'open' && (cut.comp === 'punch' || cut.comp === 'die')) {
+    errors.push(
+      "punch/die compensation requires a closed contour — use 'left' or 'right' for open contours.",
+    );
+  }
+
   // --- A4: Travel envelope validation ---
   // Validate contour geometry extent against machine travel.
   // Coordinate frame decision: posX/posY in PieceSetup are the table offsets
