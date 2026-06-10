@@ -2,7 +2,7 @@ import type { Entity, Point } from '../dxf/types';
 import type { WalkStep } from './ordering';
 import { orderChain } from './ordering';
 import { distance, pointOnCircle, angleOfPoint } from './geometry';
-import { expandClosedEntities } from './split';
+import { expandClosedEntities, projectOntoWalk, splitStepAt } from './split';
 
 export type ResolvedStep = { entity: Entity; reversed: boolean };
 
@@ -94,17 +94,65 @@ export function resolveToolpath(input: ResolveInput): ResolvedToolpath {
   }
 
   if (chain.kind === 'closed' && input.startOverride) {
-    // Snap to nearest node.
-    let bestIdx = 0;
-    let bestDist = Infinity;
+    // Project override onto the walk; if it lands within ε of a node → pure
+    // rotation (today's behavior); otherwise split that step and rotate.
+    const SPLIT_EPS = 1e-6; // mm — within this distance of a node, no split
+
+    // Build a temporary ResolvedStep[] for projection (entity lookup available).
+    const tempWalk = walk.map((s) => ({ entity: resolveEntity(s.entityId), reversed: s.reversed }));
+    const proj = projectOntoWalk(tempWalk, input.startOverride);
+
+    // Check if the projected point is within ε of any node.
+    let nearNodeIdx = -1;
     for (let i = 0; i < nodePoints.length; i++) {
-      const d = distance(input.startOverride, nodePoints[i]);
-      if (d < bestDist) { bestDist = d; bestIdx = i; }
+      if (distance(proj.point, nodePoints[i]) <= SPLIT_EPS) { nearNodeIdx = i; break; }
     }
-    if (bestIdx !== 0) {
-      walk = walk.slice(bestIdx).concat(walk.slice(0, bestIdx));
-      nodePoints = nodePoints.slice(bestIdx).concat(nodePoints.slice(0, bestIdx));
-      startPoint = nodePoints[0];
+
+    if (nearNodeIdx >= 0) {
+      // Pure rotation: same as before.
+      if (nearNodeIdx !== 0) {
+        walk = walk.slice(nearNodeIdx).concat(walk.slice(0, nearNodeIdx));
+        nodePoints = nodePoints.slice(nearNodeIdx).concat(nodePoints.slice(0, nearNodeIdx));
+        startPoint = nodePoints[0];
+      }
+    } else {
+      // Virtual split: synthesise two steps from the step containing the override.
+      const si = proj.stepIndex;
+      const origStep = tempWalk[si];
+      const [stepA, stepB] = splitStepAt(origStep, proj.t);
+
+      // Rotate walk so it begins at stepB (traversal: split→end of original step).
+      // Order: stepB, remaining steps after si, steps before si, stepA.
+      const before = walk.slice(0, si);
+      const after  = walk.slice(si + 1);
+      // Synthetic WalkStep entries for split halves (entityId is the synthetic id).
+      const synthA: WalkStep = { entityId: stepA.entity.id, reversed: stepA.reversed };
+      const synthB: WalkStep = { entityId: stepB.entity.id, reversed: stepB.reversed };
+      walk = [synthB, ...after, ...before, synthA];
+
+      // Register synthetic entities in expandedById so resolveEntity can find them.
+      expandedById.set(stepA.entity.id, stepA.entity);
+      expandedById.set(stepB.entity.id, stepB.entity);
+
+      // Recompute nodePoints: startPoint is the split point; remaining nodes
+      // follow traversal order (stepB-end, then original nodes skipping si's boundaries).
+      const splitPoint = proj.point;
+      // Node after stepB (traversal-end of the original step at si):
+      // Remaining nodes: from (si+1) wrapping to si (exclusive on both sides of the split).
+      // nodePoints layout: walk is [stepB, after..., before..., stepA].
+      // nodePoints should have length = walk.length (each entry = start of that step).
+      // = [splitPt, nodes for after-steps..., nodes for before-steps..., nodePoints[si] (start of stepA)]
+      // For closed resolved walk, nodePoints[i] = start of walk[i], and length = walk.length.
+      const newNodePoints: Point[] = [splitPoint];
+      // After stepB: the original nodes from si+1 onward, then si's start (before split).
+      for (let k = si + 1; k < nodePoints.length; k++) newNodePoints.push(nodePoints[k]);
+      for (let k = 0; k < si; k++) newNodePoints.push(nodePoints[k]);
+      // Last node = si's original start = nodePoints[si]; this is the START of stepA in the new walk.
+      newNodePoints.push(nodePoints[si]);
+      // Final check: newNodePoints.length must equal walk.length.
+      // 1 + (nodePoints.length - si - 1) + si + 1 = nodePoints.length + 1. ✓
+      nodePoints = newNodePoints;
+      startPoint = splitPoint;
     }
   }
 
