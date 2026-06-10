@@ -5,6 +5,8 @@ import type { Toolpath } from '../src/stores/toolpaths.svelte';
 import { DEFAULT_CUT, DEFAULT_PIECE } from '../src/sbl/types';
 import type { ResolvedToolpath } from '../src/chain/resolve';
 import { applyProject } from '../src/io/project';
+import { autoPiercePoint } from '../src/chain/pierce';
+import { validateToolpathExport } from '../src/io/export-validation';
 
 // Minimal closed square, CCW, side 10mm.
 const SQUARE_WALK = [
@@ -71,6 +73,64 @@ describe('export: manual vs auto pierce produce same SBL stp1 treatment', () => 
       expect(sbl).toContain('5.000');
       expect(sbl).toContain('-5.000');
     }
+  });
+});
+
+describe('manual vs auto pierce produce byte-identical SBL and ISO output', () => {
+  it('auto pierce (null) and manual pierce set to the computed auto point produce identical files', () => {
+    // Shared context — identical for both runs so all filenames and content match.
+    const CTX = {
+      doc: {
+        filename: 'test.dxf',
+        entities: [],
+        bounds: { min: { x: 0, y: 0 }, max: { x: 10, y: 10 } },
+        skipped: [],
+        points: [],
+        annotations: [],
+      },
+      piece: { ...DEFAULT_PIECE, partName: 'TEST' },
+      resolveToolpathFn: () => resolvedCCW,
+    };
+
+    // --- Run A: auto pierce (piercePoint === null) ---
+    const autoFiles = buildFiles([makeToolpath(null)], CTX);
+    expect('kind' in autoFiles ? (autoFiles as { kind: string }).kind : 'ok').not.toBe('invalid');
+    if ('kind' in autoFiles) throw new Error('auto-pierce export was invalid');
+
+    // --- Compute the auto pierce point the same way the export pipeline does ---
+    // resolvedWalkOrientation on the CCW square returns ccw=true.
+    // punch + ccw → c_right → wasteSideNormal = (t.y, -t.x).
+    // Square start (0,0), first edge tangent (1,0) → n=(0,-1), leadLength=3 → (0,-3).
+    const computedAuto = autoPiercePoint(resolvedCCW, makeToolpath(null).cut, /* ccw */ true);
+
+    // --- Run B: manual pierce set to the exact computed auto point ---
+    const manualFiles = buildFiles([makeToolpath(computedAuto)], CTX);
+    expect('kind' in manualFiles ? (manualFiles as { kind: string }).kind : 'ok').not.toBe('invalid');
+    if ('kind' in manualFiles) throw new Error('manual-pierce export was invalid');
+
+    // --- Assert byte-identity for every generated file ---
+    // NOTE: both runs share the same toolpath name ("TEST") so worknames,
+    // filenames, and all embedded coordinates are identical. If a future change
+    // introduces a timestamp or counter into the generated text, normalise it
+    // here and add a comment explaining the constraint so the invariant is clear.
+    expect(autoFiles.size).toBe(manualFiles.size);
+    for (const [filename, autoText] of autoFiles) {
+      const manualText = manualFiles.get(filename);
+      expect(manualText, `file ${filename} present in both runs`).toBeDefined();
+      expect(manualText, `file ${filename} is byte-identical`).toBe(autoText);
+    }
+  });
+});
+
+describe('validateToolpathExport: defence-in-depth guard for unresolved pierce point', () => {
+  it('returns early with internal error when piercePoint is null (cast as any)', () => {
+    const errors = validateToolpathExport(
+      makeToolpath(null),
+      resolvedCCW,
+      null as any, // eslint-disable-line @typescript-eslint/no-explicit-any
+    );
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toBe('internal: pierce point not resolved before validation');
   });
 });
 

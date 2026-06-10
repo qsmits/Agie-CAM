@@ -97,6 +97,18 @@ export function validateToolpathExport(
 ): string[] {
   if (resolved.kind === 'invalid') return [resolved.reason];
 
+  // Defence-in-depth: callers must resolve null → auto before calling this
+  // function. Guard against JS callers that pass a fabricated null/undefined
+  // or a point with non-finite coordinates at the argument level (the TypeScript
+  // type is Point, but runtime values cannot be trusted across module boundaries).
+  if (
+    piercePoint == null ||
+    !Number.isFinite((piercePoint as unknown as { x: number }).x) ||
+    !Number.isFinite((piercePoint as unknown as { y: number }).y)
+  ) {
+    return ['internal: pierce point not resolved before validation'];
+  }
+
   const errors: string[] = [];
 
   // --- Pierce point checks ---
