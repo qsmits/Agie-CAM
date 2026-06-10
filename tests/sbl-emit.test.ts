@@ -954,3 +954,33 @@ describe('QUALITY_PRESETS DB coverage (machine-true)', () => {
     }
   });
 });
+
+// ── T-SEPCUT: open-contour sepCut > 0 must emit ID_STPEXIT (corpus: STRIP.SBL, 0224888.SBL, 236654.SBL) ──
+describe('open-contour sepCut > 0 emits exit point — controller error 442 guard (T-SEPCUT)', () => {
+  it('open-contour with sepCut > 0 emits ID_STPEXIT + stp2 — corpus: STRIP.SBL (sepcut=100/40), 0224888.SBL (sepcut=0.3)', () => {
+    const s = emitSbl(piece, [{
+      ...job1,
+      cut: { ...job1.cut, cutType: 'open_contour', sepCut: 2.0 },
+    }]);
+    // stp2 must be created and wired as the exit point
+    expect(s).toContain('ID_STPEXIT,"stp2"');
+    expect(s).toContain('ID_STPOPEX,c_work,');
+    // ID_SEPCUT must be emitted with the correct value
+    expect(s).toContain('ID_SEPCUT,"2.0"');
+  });
+
+  it('non-collar with sepCut > 0 uses single-stp scheme — corpus: 1224876.SBL (sepcut=1.0), 24302601.SBL (sepcut=2.0)', () => {
+    // Corpus ground truth: 17+ non-collar files with non-zero sepcut, all use single ID_STP (no stp2).
+    // Controller error 442 does NOT fire for non-collar single-stp with sepcut.
+    const s = emitSbl(piece, [{
+      ...job1,
+      cut: { ...job1.cut, cutType: 'non_collar_contour', comp: 'die', sepCut: 1.0 },
+    }]);
+    expect(s).toContain('ID_SEPCUT,"1.0"');
+    expect(s).toContain('ID_STP,"stp1"');
+    expect(s).toContain('ID_STPMODE,c_work,');
+    // NO exit point — corpus does not have one for non-collar
+    expect(s).not.toContain('ID_STPEXIT');
+    expect(s).not.toContain('stp2');
+  });
+});
