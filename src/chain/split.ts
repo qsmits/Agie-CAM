@@ -655,6 +655,15 @@ function splitPolylineStep(
       const bv = reversed ? -(vs[i + 1]?.bulge ?? 0) : (vs[i].bulge ?? 0);
       vertsB.push({ x: vs[i].x, y: vs[i].y, bulge: bv !== 0 ? bv : undefined });
     }
+    if (e.closed) {
+      // Closed polyline split on a non-closing segment: the loop above only covers
+      // vs[splitSegIdx+1..n-1].  We must also traverse the closing segment
+      // vs[n-1]→vs[0], so append vs[0] as the terminal vertex.
+      // The closing-segment bulge is stored on vs[n-1] (already pushed above by the
+      // loop), so vs[0] here is a terminal vertex with no outgoing segment — no bulge.
+      const v0 = vs[0];
+      vertsB.push({ x: v0.x, y: v0.y });
+    }
   }
 
   // If reversed, we need to convert traversal-order vertices back to DXF order.

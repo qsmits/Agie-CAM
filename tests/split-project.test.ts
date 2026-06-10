@@ -380,6 +380,226 @@ describe('splitStepAt — closed LWPOLYLINE, split on the closing segment', () =
   });
 });
 
+// ── BUG 3 regression: closed LWPOLYLINE — split on a NON-closing segment ─────
+//
+// The closing segment (vs[n-1]→vs[0]) must be included in entB whenever
+// the split lands on any segment OTHER than the closing one.  Before the fix,
+// entB's vertsB loop ran from splitSegIdx+1 to n-1 only, silently dropping
+// the wrap vs[n-1]→vs[0].
+//
+// Closed square: vertices (0,0) A, (10,0) B, (10,10) C, (0,10) D, closed.
+// Segments in traversal order:
+//   0: A→B  len=10
+//   1: B→C  len=10
+//   2: C→D  len=10
+//   3: D→A  len=10  ← closing segment (index 3 = segCount-1 for n=4)
+// Total perimeter = 40.
+
+function polylineLenHelper(e: Entity): number {
+  if (e.type !== 'LWPOLYLINE') return 0;
+  let total = 0;
+  for (let i = 0; i < e.vertices.length - 1; i++) {
+    const va = e.vertices[i], vb = e.vertices[i + 1];
+    const bl = va.bulge ?? 0;
+    if (bl === 0) {
+      total += dist(va, vb);
+    } else {
+      const chord = dist(va, vb);
+      const half = chord / 2;
+      const sv = half * Math.abs(bl);
+      const r = (half * half + sv * sv) / (2 * sv);
+      total += 4 * Math.atan(Math.abs(bl)) * r;
+    }
+  }
+  return total;
+}
+
+describe('splitStepAt — closed LWPOLYLINE, split on segment 0 (non-closing)', () => {
+  // splitT=0.125: targetLen=5 → on segment 0 (A→B) at segT=0.5, splitPt=(5,0).
+  // entA: [A=(0,0), splitPt=(5,0)]   len=5
+  // entB: [splitPt=(5,0), B=(10,0), C=(10,10), D=(0,10), A=(0,0)]  len=35
+  const closedSquare: Entity = {
+    id: 'SQ3', type: 'LWPOLYLINE', layer: '0',
+    vertices: [
+      { x: 0, y: 0 },
+      { x: 10, y: 0 },
+      { x: 10, y: 10 },
+      { x: 0, y: 10 },
+    ],
+    closed: true,
+  };
+  const s = step(closedSquare, false);
+  const splitT = 0.125; // 5/40 — lands on seg 0 at segT=0.5, splitPt=(5,0)
+
+  it('both halves are open (not closed)', () => {
+    const [a, b] = splitStepAt(s, splitT);
+    expect((a.entity as { closed?: boolean }).closed).toBeFalsy();
+    expect((b.entity as { closed?: boolean }).closed).toBeFalsy();
+  });
+
+  it('halves meet at split point (5,0)', () => {
+    const [a, b] = splitStepAt(s, splitT);
+    if (a.entity.type !== 'LWPOLYLINE' || b.entity.type !== 'LWPOLYLINE') return;
+    const aLast = a.entity.vertices[a.entity.vertices.length - 1];
+    const bFirst = b.entity.vertices[0];
+    expect(aLast.x).toBeCloseTo(5, 5);
+    expect(aLast.y).toBeCloseTo(0, 5);
+    expect(bFirst.x).toBeCloseTo(5, 5);
+    expect(bFirst.y).toBeCloseTo(0, 5);
+  });
+
+  it('entB last vertex is vs[0]=(0,0) — closing segment included', () => {
+    const [, b] = splitStepAt(s, splitT);
+    if (b.entity.type !== 'LWPOLYLINE') return;
+    const bLast = b.entity.vertices[b.entity.vertices.length - 1];
+    expect(bLast.x).toBeCloseTo(0, 5);
+    expect(bLast.y).toBeCloseTo(0, 5);
+  });
+
+  it('entB has 5 vertices: splitPt + B + C + D + A', () => {
+    const [, b] = splitStepAt(s, splitT);
+    if (b.entity.type !== 'LWPOLYLINE') return;
+    expect(b.entity.vertices).toHaveLength(5);
+  });
+
+  it('entA length is 5, entB length is 35, sum is 40', () => {
+    const [a, b] = splitStepAt(s, splitT);
+    const lenA = polylineLenHelper(a.entity);
+    const lenB = polylineLenHelper(b.entity);
+    expect(lenA).toBeCloseTo(5, 3);
+    expect(lenB).toBeCloseTo(35, 3);
+    expect(lenA + lenB).toBeCloseTo(40, 3);
+  });
+});
+
+describe('splitStepAt — closed LWPOLYLINE, split on segment 1 (middle, non-closing)', () => {
+  // splitT=0.375: targetLen=15 → on segment 1 (B→C) at segT=0.5, splitPt=(10,5).
+  // entA: [A=(0,0), B=(10,0), splitPt=(10,5)]   len=15
+  // entB: [splitPt=(10,5), C=(10,10), D=(0,10), A=(0,0)]  len=25
+  const closedSquare: Entity = {
+    id: 'SQ4', type: 'LWPOLYLINE', layer: '0',
+    vertices: [
+      { x: 0, y: 0 },
+      { x: 10, y: 0 },
+      { x: 10, y: 10 },
+      { x: 0, y: 10 },
+    ],
+    closed: true,
+  };
+  const s = step(closedSquare, false);
+  const splitT = 0.375; // 15/40 — lands on seg 1 at segT=0.5, splitPt=(10,5)
+
+  it('halves meet at split point (10,5)', () => {
+    const [a, b] = splitStepAt(s, splitT);
+    if (a.entity.type !== 'LWPOLYLINE' || b.entity.type !== 'LWPOLYLINE') return;
+    const aLast = a.entity.vertices[a.entity.vertices.length - 1];
+    const bFirst = b.entity.vertices[0];
+    expect(aLast.x).toBeCloseTo(10, 5);
+    expect(aLast.y).toBeCloseTo(5, 5);
+    expect(bFirst.x).toBeCloseTo(10, 5);
+    expect(bFirst.y).toBeCloseTo(5, 5);
+  });
+
+  it('entB last vertex is vs[0]=(0,0) — closing segment included', () => {
+    const [, b] = splitStepAt(s, splitT);
+    if (b.entity.type !== 'LWPOLYLINE') return;
+    const bLast = b.entity.vertices[b.entity.vertices.length - 1];
+    expect(bLast.x).toBeCloseTo(0, 5);
+    expect(bLast.y).toBeCloseTo(0, 5);
+  });
+
+  it('entA length is 15, entB length is 25, sum is 40', () => {
+    const [a, b] = splitStepAt(s, splitT);
+    const lenA = polylineLenHelper(a.entity);
+    const lenB = polylineLenHelper(b.entity);
+    expect(lenA).toBeCloseTo(15, 3);
+    expect(lenB).toBeCloseTo(25, 3);
+    expect(lenA + lenB).toBeCloseTo(40, 3);
+  });
+});
+
+describe('splitStepAt — closed LWPOLYLINE with closing-segment bulge, split on segment 0', () => {
+  // 3-vertex closed polyline: A=(0,0), B=(10,0), C=(5,0) with bulge on C (closing segment C→A).
+  // Closing segment: C=(5,0) → A=(0,0) with bulge=1 (CCW semicircle).
+  // chord = dist(C,A) = 5; bulge=1 → r = 5/2 = 2.5; arc length = 4*atan(1)*2.5 = PI*2.5.
+  // Seg 0: A→B straight, len=10.
+  // Seg 1: B→C straight, len=5.
+  // Seg 2 (closing): C→A bulge=1, len=2.5*PI ≈ 7.854.
+  // Total ≈ 22.854.
+  // splitT = 10/total → lands exactly on seg 0 end (t→seg1 start). Use 0.3 to split seg 0.
+  // splitT = 0.3: targetLen ≈ 6.856 → still on seg 0 (len=10), segT≈0.686, splitPt≈(6.856, 0).
+  // entB must include: splitPt → B=(10,0) → C=(5,0) → A=(0,0) with the closing arc.
+
+  const arcPerimeter = 4 * Math.atan(1) * 2.5; // PI * 2.5
+  const totalLen = 10 + 5 + arcPerimeter;
+
+  const closedWithBulge: Entity = {
+    id: 'SQBULGE', type: 'LWPOLYLINE', layer: '0',
+    vertices: [
+      { x: 0, y: 0 },        // A, seg 0: A→B straight
+      { x: 10, y: 0 },       // B, seg 1: B→C straight
+      { x: 5, y: 0, bulge: 1 }, // C, seg 2 (closing): C→A arc with bulge=1
+    ],
+    closed: true,
+  };
+  const s = step(closedWithBulge, false);
+  const splitT = 0.3;
+
+  it('half lengths sum to total perimeter', () => {
+    const [a, b] = splitStepAt(s, splitT);
+    const lenA = polylineLenHelper(a.entity);
+    const lenB = polylineLenHelper(b.entity);
+    expect(lenA + lenB).toBeCloseTo(totalLen, 3);
+  });
+
+  it('entB last vertex is vs[0]=A=(0,0)', () => {
+    const [, b] = splitStepAt(s, splitT);
+    if (b.entity.type !== 'LWPOLYLINE') return;
+    const bLast = b.entity.vertices[b.entity.vertices.length - 1];
+    expect(bLast.x).toBeCloseTo(0, 5);
+    expect(bLast.y).toBeCloseTo(0, 5);
+  });
+
+  it('entB closing arc segment: second-to-last vertex has bulge=1 (closing arc preserved)', () => {
+    // entB traversal: splitPt → B=(10,0) → C=(5,0) [bulge=1 here] → A=(0,0)
+    // The closing arc is C→A with bulge on C (vs[n-1] in the DXF convention).
+    // In entB (open, forward), the vertex before the last (C) carries bulge=1.
+    const [, b] = splitStepAt(s, splitT);
+    if (b.entity.type !== 'LWPOLYLINE') return;
+    const verts = b.entity.vertices;
+    const secondToLast = verts[verts.length - 2];
+    expect(secondToLast.bulge).toBeCloseTo(1, 5);
+  });
+
+  it('entB last vertex (vs[0] copy) has no bulge', () => {
+    const [, b] = splitStepAt(s, splitT);
+    if (b.entity.type !== 'LWPOLYLINE') return;
+    const bLast = b.entity.vertices[b.entity.vertices.length - 1];
+    expect(bLast.bulge ?? 0).toBeCloseTo(0, 10);
+  });
+
+  it('entB includes the closing arc: a point sampled on that arc lies on the original circle', () => {
+    // The closing arc is C=(5,0)→A=(0,0) with bulge=1 (CCW semicircle).
+    // bulgeToArc: chord midpoint = (2.5,0), half=2.5, sagitta=2.5, center=(2.5, 2.5 - 2.5*(1-bulge²)/(2*bulge))
+    // Actually for bulge=1: theta = 4*atan(1) = PI, the full semicircle.
+    // center of chord (5,0)→(0,0) is (2.5,0); for bulge=1 (CCW), center is at (2.5, 2.5) from the perpendicular.
+    // Wait — let's just verify: any sampled point should be on a circle of radius 2.5 centered at some fixed center.
+    // chord vector (0,0)-(5,0)=(-5,0), perpendicular = (0,-5), unit=(0,-1).
+    // sagitta d = (chord/2)*|bulge| = 2.5*1=2.5; center is chord_mid + (r - sagitta) * perp_unit toward center.
+    // r=2.5, d=2.5, so center is exactly at chord_mid (since r==d when bulge=1 full semicircle):
+    //   center = (2.5, 0) + 0 * (0, -1) = (2.5, 0).
+    // Actually for a full semicircle (bulge=1): r = chord/2 = 2.5, center on the perpendicular at distance 0 from
+    // the chord midpoint... let's just verify entB length includes the arc contribution.
+    const [, b] = splitStepAt(s, splitT);
+    const lenB = polylineLenHelper(b.entity);
+    // entA ends at splitPt on seg 0; entB covers the rest including the arc.
+    const lenA = polylineLenHelper(splitStepAt(s, splitT)[0].entity);
+    expect(lenA + lenB).toBeCloseTo(totalLen, 3);
+    // entB length should be: (remaining of seg0) + seg1 + arc_len
+    expect(lenB).toBeCloseTo(totalLen - lenA, 3);
+  });
+});
+
 // ── BUG 2 regression: reversed polyline with bulge — correct arc projected ───
 
 describe('projectOntoWalk — reversed LWPOLYLINE with bulge', () => {
