@@ -471,6 +471,13 @@
           toolpathColors={entityColors}
           {overlays}
           {focusTarget}
+          activeEntityIds={toolpathsStore.active()?.entityIds}
+          activeHaloColor={toolpathsStore.active()?.color}
+          activeToolpathId={toolpathsStore.activeId}
+          onPierceSet={(p) => {
+            const active = toolpathsStore.active();
+            if (active) toolpathsStore.setPiercePoint(active.id, p);
+          }}
           onEntityClick={onEntityClickWithModifiers}
           {onEntityDelete}
           {onStartPick}

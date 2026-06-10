@@ -38,7 +38,7 @@
 
   type ClickModifiers = { shift: boolean; alt: boolean };
 
-  let { doc, toolpathColors = {}, overlays = [], focusTarget = null, onEntityClick, onEntityDelete, onStartPick, onPiercePick, onSelectToolpath, onEntityDblClick }: {
+  let { doc, toolpathColors = {}, overlays = [], focusTarget = null, activeEntityIds, activeHaloColor, activeToolpathId, onEntityClick, onEntityDelete, onStartPick, onPiercePick, onSelectToolpath, onEntityDblClick, onPierceSet }: {
     doc: DxfDocument;
     toolpathColors?: Record<string, string>;
     /** One overlay per toolpath.  All rendered; the active one carries
@@ -46,6 +46,12 @@
     overlays?: Overlay[];
     /** When this changes to a non-null Point, pan the view to center it. */
     focusTarget?: Point | null;
+    /** Entity IDs of the active toolpath — used for halo underlay rendering. */
+    activeEntityIds?: string[];
+    /** Stroke color for the halo underlay. */
+    activeHaloColor?: string;
+    /** ID of the active toolpath — used to determine which pierce circle is a drag handle. */
+    activeToolpathId?: string | null;
     onEntityClick?: (entityId: string, mods: ClickModifiers, worldClick: Point) => void;
     onEntityDelete?: (entityId: string) => void;
     onStartPick?: (p: Point) => void;
@@ -55,6 +61,9 @@
     onSelectToolpath?: (toolpathId: string) => void;
     /** Fired on double-click of an entity — opens its toolpath's dialog. */
     onEntityDblClick?: (entityId: string) => void;
+    /** Fired when the active toolpath's pierce circle is dragged and released.
+     *  null = snap to auto position; Point = manual position. */
+    onPierceSet?: (p: Point | null) => void;
   } = $props();
 
   function screenToWorld(sx: number, sy: number): Point {
@@ -132,6 +141,22 @@
   let dragging = $state(false);
   let dragStart = { x: 0, y: 0, panX: 0, panY: 0 };
 
+  // Pierce drag handle state.
+  let pierceDragging = $state(false);
+  let pierceSnapActive = $state(false);
+  let pierceDragOverlay: typeof overlays[number] | null = null;
+  const PIERCE_SNAP_PX = 8; // screen-px snap threshold
+
+  function startPierceDrag(e: PointerEvent, overlay: typeof overlays[number]) {
+    if (e.button !== 0) return;
+    pierceDragging = true;
+    pierceDragOverlay = overlay;
+    pierceSnapActive = false;
+    (e.currentTarget as SVGElement).setPointerCapture(e.pointerId);
+    e.stopPropagation(); // don't start pan
+    e.preventDefault();
+  }
+
   function onKeyDown(e: KeyboardEvent) { if (e.code === 'Space') space = true; }
   function onKeyUp(e: KeyboardEvent)   { if (e.code === 'Space') space = false; }
 
@@ -171,11 +196,39 @@
   function onPointerMove(e: PointerEvent) {
     const rect = svgEl?.getBoundingClientRect();
     if (rect) cursorWorld = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+    if (pierceDragging && pierceDragOverlay?.pierce) {
+      if (rect) {
+        // Check snap to auto position (compare in screen space).
+        const auto = pierceDragOverlay.pierce.autoPoint;
+        if (auto) {
+          const asx = tx(auto.x);
+          const asy = ty(auto.y);
+          const dsx = e.clientX - rect.left - asx;
+          const dsy = e.clientY - rect.top  - asy;
+          pierceSnapActive = Math.hypot(dsx, dsy) <= PIERCE_SNAP_PX;
+        } else {
+          pierceSnapActive = false;
+        }
+      }
+      return; // don't pan while pierce-dragging
+    }
     if (!dragging) return;
     panX = dragStart.panX + (e.clientX - dragStart.x);
     panY = dragStart.panY + (e.clientY - dragStart.y);
   }
-  function onPointerUp() { dragging = false; }
+  function onPointerUp() {
+    if (pierceDragging && pierceDragOverlay) {
+      if (pierceSnapActive) {
+        onPierceSet?.(null); // snap → auto
+      } else {
+        if (cursorWorld) onPierceSet?.(cursorWorld);
+      }
+      pierceDragging = false;
+      pierceDragOverlay = null;
+      pierceSnapActive = false;
+    }
+    dragging = false;
+  }
   function onPointerLeave() { cursorWorld = null; }
 
   const tx = (x: number) => panX + scale * x;
@@ -382,6 +435,33 @@
   <text x={originSx + 14} y={originSy - 14} font-size="10" fill="#666" pointer-events="none">+X</text>
   <text x={originSx - 4} y={originSy - 16} font-size="10" fill="#666" text-anchor="end" pointer-events="none">+Y</text>
   <text x={originSx + 5} y={originSy + 12} font-size="9" fill="#666" pointer-events="none">0,0</text>
+
+  <!-- Halo underlay for active-toolpath entities.
+       Rendered before normal strokes so halos sit under all entity paths.
+       stroke-width is in screen pixels (not scaled). -->
+  {#if activeEntityIds && activeHaloColor}
+    {#each doc.entities.filter(e => activeEntityIds!.includes(e.id) && layersStore.isVisible(e.layer)) as e (e.id + '-halo')}
+      {#if e.type === 'LINE'}
+        <line
+          x1={tx(e.start.x)} y1={ty(e.start.y)}
+          x2={tx(e.end.x)}   y2={ty(e.end.y)}
+          stroke={activeHaloColor} stroke-width="10" opacity="0.2"
+          stroke-linecap="round" pointer-events="none"
+        />
+      {:else if e.type === 'ARC'}
+        <path d={arcPath(e)} stroke={activeHaloColor} stroke-width="10" fill="none"
+              opacity="0.2" stroke-linecap="round" pointer-events="none" />
+      {:else if e.type === 'CIRCLE'}
+        <circle cx={tx(e.center.x)} cy={ty(e.center.y)} r={scale * e.radius}
+                stroke={activeHaloColor} stroke-width="10" fill="none"
+                opacity="0.2" stroke-linecap="round" pointer-events="none" />
+      {:else}
+        <path d={polylinePath(e)} stroke={activeHaloColor} stroke-width="10" fill="none"
+              opacity="0.2" stroke-linecap="round" pointer-events="none" />
+      {/if}
+    {/each}
+  {/if}
+
   {#each doc.entities as e (e.id)}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -587,26 +667,39 @@
             stroke={overlay.color} stroke-width="2" pointer-events="none" />
     {/if}
     {#if overlay.pierce}
+      {@const isActive = overlay.toolpathId === activeToolpathId}
       {@const px = tx(overlay.pierce.point.x)}
       {@const py = ty(overlay.pierce.point.y)}
       {@const pr = Math.max(3, scale * overlay.pierce.diameter / 2)}
-      <!-- Pierce hole in the toolpath's color.  Solid border when
-           off-contour (operator-placed); dashed when default (= chain
-           start, no explicit override). -->
+      <!-- Ghost circle at auto position when pierce is manually overridden -->
+      {#if overlay.pierce.autoPoint && isActive}
+        {@const gx = tx(overlay.pierce.autoPoint.x)}
+        {@const gy = ty(overlay.pierce.autoPoint.y)}
+        <circle cx={gx} cy={gy} r={pr}
+                fill="none" stroke={overlay.color}
+                stroke-width="1.5" stroke-dasharray="3 2" opacity="0.35"
+                pointer-events="none" />
+        <line x1={gx - pr - 3} y1={gy} x2={gx + pr + 3} y2={gy}
+              stroke={overlay.color} stroke-width="0.8" opacity="0.35" pointer-events="none" />
+        <line x1={gx} y1={gy - pr - 3} x2={gx} y2={gy + pr + 3}
+              stroke={overlay.color} stroke-width="0.8" opacity="0.35" pointer-events="none" />
+      {/if}
+      <!-- Pierce circle: drag handle when active toolpath, pointer-events otherwise none -->
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
       <circle
         cx={px} cy={py} r={pr}
         fill="none"
         stroke={overlay.color}
-        stroke-width="2"
+        stroke-width={isActive ? 2.5 : 2}
         stroke-dasharray={overlay.pierce.isOffContour ? '' : '3 2'}
-        pointer-events="none"
+        style:cursor={isActive ? 'crosshair' : 'default'}
+        pointer-events={isActive ? 'auto' : 'none'}
+        onpointerdown={isActive ? (e) => startPierceDrag(e, overlay) : undefined}
       />
       <line x1={px - pr - 3} y1={py} x2={px + pr + 3} y2={py}
-            stroke={overlay.color}
-            stroke-width="1" pointer-events="none" />
+            stroke={overlay.color} stroke-width="1" pointer-events="none" />
       <line x1={px} y1={py - pr - 3} x2={px} y2={py + pr + 3}
-            stroke={overlay.color}
-            stroke-width="1" pointer-events="none" />
+            stroke={overlay.color} stroke-width="1" pointer-events="none" />
     {/if}
     {#if overlay.snapSource}
       {@const ssx = tx(overlay.snapSource.x)}
