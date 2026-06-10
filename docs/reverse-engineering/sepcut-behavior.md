@@ -35,8 +35,8 @@ the 47-file SBL corpus, and the JOB queue format.
 - **Pocketing cycles (c_pocketing1/2) never carry sepcut in the corpus.**
   Export validation A10 blocks pocket + sepCut > 0. A die cut WITH a tab is
   corpus-expressed as a STANDARD-cycle closed cut (24302601.SBL) — a cut type
-  our tool does not emit yet (potential future "closed contour" cut type with
-  die/punch comp and tab support).
+  our tool now emits as the 'closed_contour' cut type (standard cycle,
+  die/punch/left/right comp, tab support — added 2026-06-10).
 - Related attribute: `ID_CLEARANCETRENN` (37) — Z clearance during the
   separation cut (we do not emit it; corpus defaults apply).
 - Corpus sepcut values: closed contours 0.3–2.0 mm typical; large values
