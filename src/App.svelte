@@ -13,6 +13,7 @@
   import { offsetWalk, wireRadiusFromThread, type OffsetSegment } from './chain/offset';
   import { resolveCompSide } from './sbl/emit';
   import { resolvedWalkOrientation } from './chain/orientation';
+  import { resolvePiercePoint, autoPiercePoint, tangentAtChainStart } from './chain/pierce';
   import { pieceStore } from './stores/piece.svelte';
   import { autoSave } from './io/project';
   import { loadDxfFromText } from './io/load-dxf';
@@ -37,53 +38,13 @@
     issuePoint?: Point;
     snapSource?: Point;
     offsetSegs?: OffsetSegment[];
-    pierce?: { point: Point; diameter: number; isOffContour: boolean };
+    pierce?: { point: Point; diameter: number; isOffContour: boolean; autoPoint?: Point | null };
     leadIn?: {
       from: Point; to: Point;
       mode: 'perpendicular' | 'tangent' | 'library';
       tangent?: Point;
     };
   } | null;
-
-  /** Unit tangent direction at the start of a resolved chain — the direction
-   *  the wire is travelling AT the chain start, as it begins cutting the
-   *  first entity.  Used to draw a tangent-mode lead-in arc. */
-  function tangentAtStart(
-    step: { entity: Entity; reversed: boolean },
-    circleStartAngle?: number,
-  ): Point {
-    const e = step.entity;
-    if (e.type === 'LINE') {
-      const [a, b] = step.reversed ? [e.end, e.start] : [e.start, e.end];
-      return normalize({ x: b.x - a.x, y: b.y - a.y });
-    }
-    if (e.type === 'ARC') {
-      // Forward (CCW from startAngle): tangent at startAngle = (-sin, cos).
-      // Reversed (CW from endAngle): tangent at endAngle = (sin, -cos).
-      const ang = step.reversed ? e.endAngle : e.startAngle;
-      return step.reversed
-        ? { x: Math.sin(ang), y: -Math.cos(ang) }
-        : { x: -Math.sin(ang), y: Math.cos(ang) };
-    }
-    if (e.type === 'CIRCLE') {
-      const ang = circleStartAngle ?? 0;
-      return step.reversed
-        ? { x: Math.sin(ang), y: -Math.cos(ang) }
-        : { x: -Math.sin(ang), y: Math.cos(ang) };
-    }
-    if (e.type === 'LWPOLYLINE' || e.type === 'POLYLINE') {
-      const vs = step.reversed ? [...e.vertices].reverse() : e.vertices;
-      if (vs.length < 2) return { x: 1, y: 0 };
-      // Chord direction of the first segment.  For a bulged first segment
-      // this is a chord-not-tangent approximation, fine for the dashed hint.
-      return normalize({ x: vs[1].x - vs[0].x, y: vs[1].y - vs[0].y });
-    }
-    return { x: 1, y: 0 };
-  }
-  function normalize(p: Point): Point {
-    const len = Math.hypot(p.x, p.y);
-    return len < 1e-9 ? { x: 1, y: 0 } : { x: p.x / len, y: p.y / len };
-  }
 
   /** Start point of an offset segment — the actual wire position there. */
   function offsetSegStart(seg: OffsetSegment): Point {
@@ -176,31 +137,37 @@
         };
       }
 
-      // Pierce circle — always visible, in the toolpath's color.  The pierce
-      // hole itself is a physical drilled location and is NOT offset; the
-      // operator drills at the literal coordinate the SBL specifies.
-      const piercePoint = t.piercePoint ?? resolved.startPoint;
+      // Pierce circle — always visible, in the toolpath's color.
+      // Auto-placed from lead-in settings when piercePoint is null.
+      const ccwForPierce = resolved.kind === 'closed'
+        ? (resolvedWalkOrientation(resolved)?.ccw ?? true)
+        : true;
+      const resolvedPierce = resolvePiercePoint(resolved, t.cut, ccwForPierce, t.piercePoint ?? null);
+      const autoPierce = t.piercePoint !== null
+        ? autoPiercePoint(resolved, t.cut, ccwForPierce)
+        : null;
       const pierce = {
-        point: piercePoint,
+        point: resolvedPierce,
         diameter: t.cut.pierceDiameter,
-        isOffContour: !!t.piercePoint,
+        isOffContour: t.piercePoint !== null,
+        autoPoint: autoPierce,  // ghost position when manual is set
       };
 
       // Lead-in hint: from pierce to wherever the wire begins cutting (the
       // offset start when compensation is active, the chain start otherwise).
       // Only render when the two are meaningfully separated.
-      const dx = piercePoint.x - cutStart.x;
-      const dy = piercePoint.y - cutStart.y;
+      const dx = resolvedPierce.x - cutStart.x;
+      const dy = resolvedPierce.y - cutStart.y;
       let leadIn: ViewerOverlay extends infer O ? O extends { leadIn?: infer L } ? L : never : never;
       if (Math.hypot(dx, dy) > 1e-6 && resolved.walk.length > 0) {
         const tangent = t.cut.entry.mode === 'tangent'
-          ? tangentAtStart(
+          ? tangentAtChainStart(
               resolved.walk[0],
               resolved.kind === 'closed' ? resolved.circleStartAngle : undefined,
             )
           : undefined;
         leadIn = {
-          from: piercePoint,
+          from: resolvedPierce,
           to: cutStart,
           mode: t.cut.entry.mode,
           tangent,

@@ -133,6 +133,17 @@ export function applyProject(p: SerializedProject): ApplyProjectResult {
     if (tp.cut?.exit === undefined) tp.cut.exit = { ...DEFAULT_CUT.exit };
   }
 
+  // Semantic change: null piercePoint now means "auto-placed" rather than "chain start".
+  // Warn the user so they can verify auto placement is acceptable.
+  const hasNullPierce = cloned.some((tp) => tp.piercePoint === null || tp.piercePoint === undefined);
+  if (hasNullPierce) {
+    migrationWarnings.push(
+      'Pierce points recomputed as auto — toolpaths with no explicit pierce hole will now ' +
+      'place the drill hole automatically based on the lead-in direction and entry length. ' +
+      'Verify each pierce location in the viewer before exporting.',
+    );
+  }
+
   // --- Check for safety-relevant fields defaulted during piece migration ---
   const rawPiece = p.piece as Partial<typeof DEFAULT_PIECE>;
   if (rawPiece.safeZ === undefined || rawPiece.safeZ === null) {

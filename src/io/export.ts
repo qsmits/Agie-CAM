@@ -15,6 +15,7 @@ import { pieceStore } from '../stores/piece.svelte';
 import { resolvedWalkOrientation } from '../chain/orientation';
 import type { ResolvedToolpath } from '../chain/resolve';
 import type { DxfDocument } from '../dxf/types';
+import { resolvePiercePoint } from '../chain/pierce';
 
 export type ExportResult =
   | { kind: 'success'; count: number }
@@ -96,9 +97,18 @@ export function buildFiles(
       errors.push({ toolpath: t.name || t.id, reason: resolved.reason });
       continue;
     }
-    // Effective pierce point: explicit override else chain start. Both the
-    // .SBL start point and the drilling sheet reference this.
-    const piercePoint = t.piercePoint ?? resolved.startPoint;
+    // Effective pierce point: manual override or auto-placed from lead-in.
+    // null piercePoint means auto: computed from comp + ccw + entry mode.
+    // We need ccw for punch/die comp; for open chains we skip punch/die → ccw
+    // not known yet at this point, so we compute a preliminary ccw for pierce only.
+    let piercePointCcw: boolean = true;
+    if (resolved.kind === 'closed') {
+      const oriPierce = resolvedWalkOrientation(resolved);
+      if (oriPierce) piercePointCcw = oriPierce.ccw;
+    }
+    const piercePoint = (t.piercePoint !== null && t.piercePoint !== undefined)
+      ? t.piercePoint
+      : resolvePiercePoint(resolved, t.cut, piercePointCcw, t.piercePoint ?? null);
     const toolpathErrors = validateToolpathExport(t, resolved, piercePoint);
     if (toolpathErrors.length) {
       for (const reason of toolpathErrors) errors.push({ toolpath: t.name || t.id, reason });

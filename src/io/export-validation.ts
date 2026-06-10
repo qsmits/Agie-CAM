@@ -286,11 +286,9 @@ export function validateToolpathExport(
       errors.push('non-collar contour requires a closed contour');
     }
     if (!isDegenerate) {
-      if (!toolpath.piercePoint) {
-        errors.push(
-          'non-collar contour requires an explicit pierce point — the pierce hole must be OUTSIDE the contour',
-        );
-      } else if (resolved.kind === 'closed' && isFinitePoint(piercePoint)) {
+      // null piercePoint = auto-placed from lead-in (T2 semantic change).
+      // Always validate position using the resolved pierce point.
+      if (resolved.kind === 'closed' && isFinitePoint(piercePoint)) {
         errors.push(...validateNonCollarPiercePoint(resolved, piercePoint, diameter));
       }
     }
@@ -302,9 +300,9 @@ export function validateToolpathExport(
       errors.push('pocket cuts require a closed contour');
     }
     if (!isDegenerate) {
-      if (!toolpath.piercePoint) {
-        errors.push('pocket cuts require an explicit start-hole point inside the slug');
-      } else if (resolved.kind === 'closed' && isFinitePoint(piercePoint)) {
+      // null piercePoint = auto-placed from lead-in (T2 semantic change).
+      // Always validate position using the resolved pierce point.
+      if (resolved.kind === 'closed' && isFinitePoint(piercePoint)) {
         errors.push(...validatePocketPiercePoint(resolved, piercePoint, diameter));
       }
     }

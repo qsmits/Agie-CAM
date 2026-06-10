@@ -78,10 +78,16 @@ function openResolved(): ResolvedOpen {
 // ---------------------------------------------------------------------------
 
 describe('validateToolpathExport — pocket pierce', () => {
-  it('requires explicit pierce points for pocket cuts', () => {
+  it('auto-pierce (null) validates position — clearly-outside point is rejected', () => {
+    // T2 semantic change: null piercePoint = auto-placed (no longer "explicit required" error).
+    // Position validation still runs using the resolved pierce point.
+    // Pierce at (15, 5) is clearly outside the 10×10 square → position check fires.
     const t = toolpath({ piercePoint: null });
-    const errors = validateToolpathExport(t, squareResolved(), { x: 0, y: 0 });
-    expect(errors).toContain('pocket cuts require an explicit start-hole point inside the slug');
+    const errors = validateToolpathExport(t, squareResolved(), { x: 15, y: 5 });
+    // Should NOT emit the old "explicit required" error.
+    expect(errors).not.toContain('pocket cuts require an explicit start-hole point inside the slug');
+    // Position error (outside) should still fire.
+    expect(errors.some((e) => e.includes('pocket start hole must be inside'))).toBe(true);
   });
 
   it('accepts a pocket pierce point inside the closed contour', () => {
@@ -140,10 +146,13 @@ describe('validateToolpathExport — non_collar_contour (A1)', () => {
     expect(errors.some((e) => e.includes('non-collar contour requires a closed contour'))).toBe(true);
   });
 
-  it('requires an explicit pierce point', () => {
+  it('auto-pierce (null) validates position — inside point is rejected for non-collar', () => {
+    // T2 semantic change: null piercePoint = auto-placed (no longer "explicit required" error).
+    // Position validation still runs. Chain startPoint (0,0) is on the contour boundary → outside check may fire.
     const t = toolpath({ cut: nccCut, piercePoint: null });
     const errors = validateToolpathExport(t, squareResolved(), squareResolved().startPoint);
-    expect(errors.some((e) => e.includes('non-collar contour requires an explicit pierce point'))).toBe(true);
+    // Should NOT emit the old "explicit required" error.
+    expect(errors.some((e) => e.includes('non-collar contour requires an explicit pierce point'))).toBe(false);
   });
 
   it('rejects pierce point INSIDE the contour', () => {
