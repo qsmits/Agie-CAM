@@ -26,128 +26,157 @@
   function dimsOf(b: Bounds): string {
     return `${(b.max.x - b.min.x).toFixed(1)} × ${(b.max.y - b.min.y).toFixed(1)} mm`;
   }
+
+  let collapsed = $derived(uiStore.isSidebarCollapsed('toolpaths'));
 </script>
 
-<aside>
-  <header>
-    <h2>Toolpaths</h2>
-    <button class="new-btn" onclick={() => store.create()}>+ New</button>
-  </header>
-
-  <ul>
-    {#each store.toolpaths as t, i (t.id)}
-      {@const s = statusOf(t.id)}
-      {@const isFirst = i === 0}
-      {@const isLast = i === store.toolpaths.length - 1}
-      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+<div class="block">
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <div class="block-header" onclick={() => uiStore.toggleSidebar('toolpaths')}>
+    <span class="chevron" class:open={!collapsed}>›</span>
+    <span class="title">Toolpaths ({store.toolpaths.length})</span>
+    {#if !collapsed}
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
       <!-- svelte-ignore a11y_click_events_have_key_events -->
-      <li
-        class="card"
-        class:active={store.activeId === t.id}
-        style="--card-color: {t.color}"
-        onclick={() => store.activeId = t.id}
-        ondblclick={() => { store.activeId = t.id; uiStore.openToolpath(t.id); }}
-        onkeydown={(e) => { if (e.key === 'Enter') store.activeId = t.id; }}
-      >
-        <!-- Top row: edit · color · radio · export · name · reorder · delete -->
-        <div class="head">
-          <button
-            class="edit-btn"
-            title="Edit settings"
-            aria-label="Edit toolpath settings"
-            onclick={(e) => { e.stopPropagation(); uiStore.openToolpath(t.id); }}
-          >✎</button>
+      <button class="new-btn" onclick={(e) => { e.stopPropagation(); store.create(); }}>+ New</button>
+    {/if}
+  </div>
 
-          <span class="chip" aria-hidden="true"></span>
-
-          <input
-            type="radio" name="active" class="radio"
-            checked={store.activeId === t.id}
-            onchange={() => store.activeId = t.id}
-            title="Active toolpath — the one viewer interactions (start picker, snap) target."
-          />
-
-          <label class="export-toggle" title="Include this toolpath in the next export. Toolpaths with a checkmark are bundled into the .zip when you click Export.">
-            <input
-              type="checkbox"
-              checked={t.selectedForExport}
-              disabled={!s.ok}
-              onchange={(e) => (t.selectedForExport = (e.currentTarget as HTMLInputElement).checked)}
-            />
-            <span class="export-label">export</span>
-          </label>
-
-          <input
-            type="text" class="name"
-            placeholder="(unnamed)"
-            bind:value={t.name}
-            onfocus={() => (store.activeId = t.id)}
-          />
-
-          <div class="reorder">
-            <button
-              class="reorder-btn"
-              disabled={isFirst}
-              title="Move up (cut earlier)"
-              aria-label="Move up"
-              onclick={(e) => { e.stopPropagation(); store.move(t.id, -1); }}
-            >▲</button>
-            <button
-              class="reorder-btn"
-              disabled={isLast}
-              title="Move down (cut later)"
-              aria-label="Move down"
-              onclick={(e) => { e.stopPropagation(); store.move(t.id, 1); }}
-            >▼</button>
-          </div>
-
-          <button class="del" onclick={(e) => { e.stopPropagation(); store.delete(t.id); }} title="Delete toolpath">×</button>
-        </div>
-
-        <!-- Secondary row: count · status · dims · find -->
-        <div class="status-row">
-          <span class="num" title="cut order">{i + 1}</span>
-          <span class="status" class:bad={!s.ok} title={s.reason ?? ''}>{s.label}</span>
-          {#if s.bounds}
-            <span class="dims" title="bounding box of the resolved chain">{dimsOf(s.bounds)}</span>
-          {/if}
-          <span class="ent-count" title="entities in this toolpath">{t.entityIds.length} {t.entityIds.length === 1 ? 'entity' : 'entities'}</span>
-          {#if s.issuePoint}
-            <button class="locate" onclick={(e) => { e.stopPropagation(); onLocateIssue?.(s.issuePoint!); }} title={s.reason}>find</button>
-          {/if}
-        </div>
-
-        <!-- Pass child rows -->
-        {#each passRowLabels(t.cut.cutType, t.cut.passes) as label, pi (pi)}
-          <div
-            class="pass-row"
-            role="button"
-            tabindex="-1"
+  {#if !collapsed}
+    <div class="body">
+      <ul>
+        {#each store.toolpaths as t, i (t.id)}
+          {@const s = statusOf(t.id)}
+          {@const isFirst = i === 0}
+          {@const isLast = i === store.toolpaths.length - 1}
+          <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+          <!-- svelte-ignore a11y_click_events_have_key_events -->
+          <li
+            class="card"
+            class:active={store.activeId === t.id}
+            style="--card-color: {t.color}"
             onclick={() => store.activeId = t.id}
+            ondblclick={() => { store.activeId = t.id; uiStore.openToolpath(t.id); }}
             onkeydown={(e) => { if (e.key === 'Enter') store.activeId = t.id; }}
           >
-            <span class="pass-index">{label}</span>
-          </div>
-        {/each}
-      </li>
-    {/each}
-  </ul>
+            <!-- Top row: edit · color · radio · export · name · reorder · delete -->
+            <div class="head">
+              <button
+                class="edit-btn"
+                title="Edit settings"
+                aria-label="Edit toolpath settings"
+                onclick={(e) => { e.stopPropagation(); uiStore.openToolpath(t.id); }}
+              >✎</button>
 
-  {#if store.toolpaths.length === 0}
-    <p class="hint">Click a DXF entity to create your first toolpath, or press <kbd>N</kbd>.</p>
+              <span class="chip" aria-hidden="true"></span>
+
+              <input
+                type="radio" name="active" class="radio"
+                checked={store.activeId === t.id}
+                onchange={() => store.activeId = t.id}
+                title="Active toolpath — the one viewer interactions (start picker, snap) target."
+              />
+
+              <label class="export-toggle" title="Include this toolpath in the next export. Toolpaths with a checkmark are bundled into the .zip when you click Export.">
+                <input
+                  type="checkbox"
+                  checked={t.selectedForExport}
+                  disabled={!s.ok}
+                  onchange={(e) => (t.selectedForExport = (e.currentTarget as HTMLInputElement).checked)}
+                />
+                <span class="export-label">export</span>
+              </label>
+
+              <input
+                type="text" class="name"
+                placeholder="(unnamed)"
+                bind:value={t.name}
+                onfocus={() => (store.activeId = t.id)}
+              />
+
+              <div class="reorder">
+                <button
+                  class="reorder-btn"
+                  disabled={isFirst}
+                  title="Move up (cut earlier)"
+                  aria-label="Move up"
+                  onclick={(e) => { e.stopPropagation(); store.move(t.id, -1); }}
+                >▲</button>
+                <button
+                  class="reorder-btn"
+                  disabled={isLast}
+                  title="Move down (cut later)"
+                  aria-label="Move down"
+                  onclick={(e) => { e.stopPropagation(); store.move(t.id, 1); }}
+                >▼</button>
+              </div>
+
+              <button class="del" onclick={(e) => { e.stopPropagation(); store.delete(t.id); }} title="Delete toolpath">×</button>
+            </div>
+
+            <!-- Secondary row: count · status · dims · find -->
+            <div class="status-row">
+              <span class="num" title="cut order">{i + 1}</span>
+              <span class="status" class:bad={!s.ok} title={s.reason ?? ''}>{s.label}</span>
+              {#if s.bounds}
+                <span class="dims" title="bounding box of the resolved chain">{dimsOf(s.bounds)}</span>
+              {/if}
+              <span class="ent-count" title="entities in this toolpath">{t.entityIds.length} {t.entityIds.length === 1 ? 'entity' : 'entities'}</span>
+              {#if s.issuePoint}
+                <button class="locate" onclick={(e) => { e.stopPropagation(); onLocateIssue?.(s.issuePoint!); }} title={s.reason}>find</button>
+              {/if}
+            </div>
+
+            <!-- Pass child rows -->
+            {#each passRowLabels(t.cut.cutType, t.cut.passes) as label, pi (pi)}
+              <div
+                class="pass-row"
+                role="button"
+                tabindex="-1"
+                onclick={() => store.activeId = t.id}
+                onkeydown={(e) => { if (e.key === 'Enter') store.activeId = t.id; }}
+              >
+                <span class="pass-index">{label}</span>
+              </div>
+            {/each}
+          </li>
+        {/each}
+      </ul>
+
+      {#if store.toolpaths.length === 0}
+        <p class="hint">Click a DXF entity to create your first toolpath, or press <kbd>N</kbd>.</p>
+      {/if}
+    </div>
   {/if}
-</aside>
+</div>
 
 <style>
-  aside { padding: 0.75rem 1rem; min-width: 0; }
-  header { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.5rem; }
-  h2 { margin: 0; font-size: 1rem; }
-  .new-btn {
-    font-size: 0.8rem; padding: 0.15rem 0.5rem;
-    background: white; color: #222;
-    border: 1px solid #aaa; border-radius: 3px; cursor: pointer;
+  .block { padding: 0.5rem 0.75rem 0.6rem; }
+  .block-header {
+    display: flex; align-items: center; gap: 0.35rem;
+    cursor: pointer; user-select: none;
+    padding: 0.1rem 0 0.35rem;
   }
-  .new-btn:hover { background: #eee; }
+  .chevron {
+    font-size: 0.9rem; color: #888;
+    display: inline-block;
+    transform: rotate(0deg);
+    transition: transform 0.15s ease;
+    line-height: 1;
+    width: 0.8rem; text-align: center;
+    flex-shrink: 0;
+  }
+  .chevron.open { transform: rotate(90deg); }
+  .title { font-weight: 600; font-size: 0.9rem; flex: 1; }
+  .new-btn {
+    font-size: 0.75rem; padding: 0.1rem 0.4rem;
+    background: rgba(255,255,255,0.7); color: #222;
+    border: 1px solid #aaa; border-radius: 3px; cursor: pointer;
+    flex-shrink: 0;
+  }
+  .new-btn:hover { background: rgba(238,238,238,0.85); }
+  .body { }
   ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.4rem; }
 
   /* Card layout: each toolpath is a visually distinct block.  The card-color
@@ -197,7 +226,7 @@
     box-sizing: border-box;
   }
   .name:hover { border-color: #ccc; }
-  .name:focus { border-color: #4a6fcc; outline: none; background: white; color: #222; }
+  .name:focus { border-color: #4a6fcc; outline: none; background: rgba(255,255,255,0.9); color: #222; }
   .reorder { display: flex; flex-direction: column; gap: 1px; }
   .reorder-btn {
     background: none; border: none; padding: 0;
@@ -235,7 +264,7 @@
   .ent-count { margin-left: auto; color: #888; }
   .locate {
     margin-left: 0.4rem;
-    border: 1px solid crimson; background: white; color: crimson;
+    border: 1px solid crimson; background: rgba(255,255,255,0.7); color: crimson;
     cursor: pointer; font-size: 0.7rem; padding: 0 0.4rem; border-radius: 3px;
   }
   .locate:hover { background: crimson; color: white; }
@@ -250,6 +279,6 @@
   .pass-row:hover { background: rgba(0,0,0,0.03); color: #444; }
   .pass-index { font-variant-numeric: tabular-nums; }
 
-  .hint { color: #888; font-size: 0.9rem; margin-top: 1rem; }
-  kbd { background: #eee; border: 1px solid #ccc; border-radius: 3px; padding: 0 4px; font-family: ui-monospace, monospace; font-size: 0.85em; }
+  .hint { color: #888; font-size: 0.9rem; margin-top: 0.75rem; }
+  kbd { background: rgba(238,238,238,0.8); border: 1px solid #ccc; border-radius: 3px; padding: 0 4px; font-family: ui-monospace, monospace; font-size: 0.85em; }
 </style>

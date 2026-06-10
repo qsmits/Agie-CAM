@@ -1,6 +1,7 @@
 <script lang="ts">
   import { documentStore } from '../stores/document.svelte';
   import { layersStore } from '../stores/layers.svelte';
+  import { uiStore } from '../stores/ui.svelte';
 
   /** Unique layer names in the loaded document with entity counts.
    *  Sorted alphabetically; layer '0' (DXF default) sorts first. */
@@ -21,17 +22,24 @@
   });
 
   let hiddenCount = $derived(layersStore.hidden.size);
+  let collapsed = $derived(uiStore.isSidebarCollapsed('layers'));
 </script>
 
 {#if documentStore.doc}
-  <aside>
-    <details>
-      <summary>
+  <div class="block">
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
+    <div class="block-header" onclick={() => uiStore.toggleSidebar('layers')}>
+      <span class="chevron" class:open={!collapsed}>›</span>
+      <span class="title">
         Layers ({layers.length})
         {#if hiddenCount > 0}
           <span class="hidden-tag">{hiddenCount} hidden</span>
         {/if}
-      </summary>
+      </span>
+    </div>
+
+    {#if !collapsed}
       <div class="body">
         <div class="actions">
           <button
@@ -57,20 +65,33 @@
           {/each}
         </ul>
       </div>
-    </details>
-  </aside>
+    {/if}
+  </div>
 {/if}
 
 <style>
-  aside { padding: 0.5rem 0.75rem; border-bottom: 1px solid #eee; }
-  summary { font-weight: 600; font-size: 0.9rem; cursor: pointer; user-select: none; }
-  summary::marker { color: #888; }
+  .block { padding: 0.35rem 0.75rem 0.5rem; }
+  .block-header {
+    display: flex; align-items: center; gap: 0.35rem;
+    cursor: pointer; user-select: none;
+    padding: 0.1rem 0;
+  }
+  .chevron {
+    font-size: 0.9rem; color: #888;
+    display: inline-block;
+    transform: rotate(0deg);
+    transition: transform 0.15s ease;
+    line-height: 1;
+    width: 0.8rem; text-align: center;
+  }
+  .chevron.open { transform: rotate(90deg); }
+  .title { font-weight: 600; font-size: 0.9rem; }
   .hidden-tag {
     margin-left: 0.4rem;
     font-weight: 400;
     font-size: 0.75rem;
     color: #b07a00;
-    background: #fff4d6;
+    background: rgba(255, 244, 214, 0.85);
     padding: 0 0.35rem;
     border-radius: 3px;
   }
@@ -78,9 +99,9 @@
   .actions { display: flex; justify-content: flex-end; margin-bottom: 0.3rem; }
   .actions button {
     font-size: 0.75rem; padding: 0.1rem 0.4rem; cursor: pointer;
-    background: white; border: 1px solid #ccc; border-radius: 3px; color: #333;
+    background: rgba(255,255,255,0.7); border: 1px solid #ccc; border-radius: 3px; color: #333;
   }
-  .actions button:disabled { color: #aaa; cursor: default; background: #f6f6f6; }
+  .actions button:disabled { color: #aaa; cursor: default; background: rgba(246,246,246,0.7); }
   ul { list-style: none; padding: 0; margin: 0; }
   li { padding: 0.15rem 0; font-size: 0.85rem; }
   li.hidden .name { color: #aaa; text-decoration: line-through; }

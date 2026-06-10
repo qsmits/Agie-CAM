@@ -5,6 +5,9 @@
  * openDialogs: ordered array; last item = topmost (highest z-index).
  * key: 'piece' for the piece dialog, 'tp:<toolpathId>' for toolpath dialogs.
  * positions: keyed by dialog key, persists within the session.
+ *
+ * sidebarCollapsed: per-block collapse state for the floating sidebar overlay.
+ * Keys: 'toolpaths' | 'layers'. Default: toolpaths=false (expanded), layers=true (collapsed).
  */
 
 export type DialogKind = 'toolpath' | 'piece';
@@ -15,10 +18,27 @@ export type DialogRef = {
   toolpathId?: string;
 };
 
+export type SidebarBlockKey = 'toolpaths' | 'layers';
+
 class UiStore {
   openDialogs = $state<DialogRef[]>([]);
   /** Per-key remembered positions (screen px from top-left of viewport). */
   positions = $state<Record<string, { x: number; y: number }>>({});
+  /** Collapsed state for each floating sidebar block. */
+  sidebarCollapsed = $state<Record<SidebarBlockKey, boolean>>({
+    toolpaths: false,
+    layers: true,
+  });
+
+  /** Toggle collapse state of a sidebar block. */
+  toggleSidebar(key: SidebarBlockKey) {
+    this.sidebarCollapsed = { ...this.sidebarCollapsed, [key]: !this.sidebarCollapsed[key] };
+  }
+
+  /** True if a sidebar block is collapsed. */
+  isSidebarCollapsed(key: SidebarBlockKey): boolean {
+    return this.sidebarCollapsed[key];
+  }
 
   /** Open or bring-to-front a toolpath dialog. */
   openToolpath(id: string) {

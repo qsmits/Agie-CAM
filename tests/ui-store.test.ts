@@ -1,11 +1,13 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { uiStore } from '../src/stores/ui.svelte';
+import type { SidebarBlockKey } from '../src/stores/ui.svelte';
 
 describe('UiStore', () => {
   beforeEach(() => {
     // Reset store state before each test.
     uiStore.openDialogs = [];
     uiStore.positions = {};
+    uiStore.sidebarCollapsed = { toolpaths: false, layers: true };
   });
 
   // ─── openToolpath ────────────────────────────────────────────────────────
@@ -147,5 +149,37 @@ describe('UiStore', () => {
     uiStore.setPosition('tp:tp1', 100, 200);
     expect(uiStore.positionFor('piece')).toEqual({ x: 5, y: 10 });
     expect(uiStore.positionFor('tp:tp1')).toEqual({ x: 100, y: 200 });
+  });
+
+  // ─── sidebarCollapsed ────────────────────────────────────────────────────
+  it('default collapse state: toolpaths expanded, layers collapsed', () => {
+    expect(uiStore.isSidebarCollapsed('toolpaths')).toBe(false);
+    expect(uiStore.isSidebarCollapsed('layers')).toBe(true);
+  });
+
+  it('toggleSidebar flips the collapsed state', () => {
+    uiStore.toggleSidebar('toolpaths');
+    expect(uiStore.isSidebarCollapsed('toolpaths')).toBe(true);
+    uiStore.toggleSidebar('toolpaths');
+    expect(uiStore.isSidebarCollapsed('toolpaths')).toBe(false);
+  });
+
+  it('toggleSidebar collapses layers when toggled from default', () => {
+    expect(uiStore.isSidebarCollapsed('layers')).toBe(true);
+    uiStore.toggleSidebar('layers');
+    expect(uiStore.isSidebarCollapsed('layers')).toBe(false);
+  });
+
+  it('toggleSidebar blocks are independent', () => {
+    uiStore.toggleSidebar('toolpaths');
+    expect(uiStore.isSidebarCollapsed('toolpaths')).toBe(true);
+    expect(uiStore.isSidebarCollapsed('layers')).toBe(true); // unchanged
+  });
+
+  it('SidebarBlockKey type covers toolpaths and layers', () => {
+    const keys: SidebarBlockKey[] = ['toolpaths', 'layers'];
+    for (const k of keys) {
+      expect(typeof uiStore.isSidebarCollapsed(k)).toBe('boolean');
+    }
   });
 });

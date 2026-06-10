@@ -24,15 +24,14 @@
 <style>
   .piece-card {
     display: flex; align-items: center; gap: 0.5rem;
-    padding: 0.4rem 1rem;
-    border-bottom: 1px solid #ddd;
+    padding: 0.4rem 0.75rem;
     cursor: pointer;
-    background: white;
     font-size: 0.8rem;
+    border-radius: 8px 8px 0 0;
   }
-  .piece-card:hover { background: #f5f5ff; }
-  .label { font-weight: 600; color: #444; flex-shrink: 0; }
-  .summary { color: #666; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .piece-card:hover { background: rgba(74,111,204,0.05); }
+  .label { font-weight: 600; color: #333; flex-shrink: 0; }
+  .summary { color: #555; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .edit-btn { background: none; border: none; color: #888; cursor: pointer; font-size: 0.9rem; padding: 0 0.2rem; flex-shrink: 0; }
   .edit-btn:hover { color: #4a6fcc; }
 </style>

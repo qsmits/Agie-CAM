@@ -465,12 +465,20 @@
 >
   <Toolbar helpOpen={helpOpen} onHelpOpen={() => helpOpen = true} onHelpClose={() => helpOpen = false} />
   <div class="layout">
-    <div class="sidebar">
-      <PieceCard />
-      <LayerList />
-      <ToolpathList {onLocateIssue} />
-    </div>
     <div class="viewer-pane">
+      <!-- Floating sidebar overlay — top-left, over canvas -->
+      <div class="float-col">
+        <div class="float-block">
+          <PieceCard />
+        </div>
+        <div class="float-block">
+          <ToolpathList {onLocateIssue} />
+        </div>
+        <div class="float-block">
+          <LayerList />
+        </div>
+      </div>
+
       {#each uiStore.openDialogs.filter((d) => d.kind === 'toolpath') as ref (ref.key)}
         <ToolpathDialog toolpathId={ref.toolpathId!} />
       {/each}
@@ -519,16 +527,66 @@
   :global(body) { font-family: system-ui, sans-serif; }
   .root { height: 100vh; display: flex; flex-direction: column; }
   .layout { display: flex; flex: 1; min-height: 0; }
-  .sidebar { display: flex; flex-direction: column; min-width: 340px; max-width: 380px; overflow-y: auto; border-right: 1px solid #ddd; }
-  .viewer-pane { flex: 1; display: flex; flex-direction: column; padding: 0.5rem; gap: 0.25rem; overflow: hidden; overscroll-behavior: contain; min-width: 0; position: relative; }
+
+  /* Canvas takes full width; sidebar blocks float over it */
+  .viewer-pane {
+    flex: 1; overflow: hidden; overscroll-behavior: contain;
+    min-width: 0; position: relative;
+  }
+
+  /* Floating sidebar overlay column — top-left, pointer-events pass-through on gaps */
+  .float-col {
+    position: absolute;
+    top: 12px; left: 12px;
+    width: 300px;
+    max-height: calc(100% - 24px);
+    overflow-y: auto;
+    overflow-x: hidden;
+    display: flex; flex-direction: column; gap: 8px;
+    pointer-events: none;
+    z-index: 10;
+    /* Scrollbar only when needed; hide it visually so it doesn't intrude */
+    scrollbar-width: thin;
+  }
+  .float-col::-webkit-scrollbar { width: 4px; }
+  .float-col::-webkit-scrollbar-thumb { background: rgba(0,0,0,0.15); border-radius: 2px; }
+
+  /* Each floating block: translucent frosted-glass card */
+  .float-block {
+    pointer-events: auto;
+    background: rgba(252, 252, 253, 0.82);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    border-radius: 8px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+    min-width: 0;
+    overflow: hidden;
+  }
+
   .empty { color: #888; font-size: 1.1rem; text-align: center; margin-top: 4rem; }
   .empty code { background: #eee; padding: 0 4px; border-radius: 3px; }
-  .banner { background: #fff8e1; border: 1px solid #f0c46c; padding: 0.5rem 0.75rem; border-radius: 4px; color: #6b4d00; font-size: 0.9rem; }
+
+  /* Skipped-entities banner: top-center, translucent, floats over canvas */
+  .banner {
+    position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+    z-index: 10;
+    background: rgba(255, 248, 225, 0.9);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    border: 1px solid rgba(240, 196, 108, 0.7);
+    padding: 0.4rem 0.9rem; border-radius: 6px;
+    color: #6b4d00; font-size: 0.85rem;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
   .snap-hint {
     position: absolute; bottom: 1.5rem; left: 50%; transform: translateX(-50%);
     background: rgba(240, 184, 0, 0.92); color: #3a2a00;
     padding: 0.35rem 0.9rem; border-radius: 4px;
     font-size: 0.8rem; pointer-events: none; white-space: nowrap;
+    z-index: 10;
   }
   .snap-hint strong { font-weight: 700; }
 </style>
