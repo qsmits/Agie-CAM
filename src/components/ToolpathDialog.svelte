@@ -10,6 +10,7 @@
   import { QUALITY_PRESETS } from '../sbl/types';
   import { autoPiercePoint } from '../chain/pierce';
   import { resolvedWalkOrientation } from '../chain/orientation';
+  import { defaultSepCutForCutType } from '../sbl/tab-defaults';
 
   /** ID of the toolpath this instance displays. */
   let { toolpathId }: { toolpathId: string } = $props();
@@ -50,7 +51,15 @@
       <div class="row">
         <label class="field" title="Open contour = leaves wire in air at both ends. Pocket = closed loop, slug inside is the discard. Non-collar = closed loop, the contour encloses the kept part (wire automatically offset to the punch side).">
           <span class="lbl">cut</span>
-          <select bind:value={t.cut.cutType}>
+          <select
+            value={t.cut.cutType}
+            onchange={(e) => {
+              const next = (e.currentTarget as HTMLSelectElement).value as typeof t.cut.cutType;
+              if (!t) return;
+              t.cut.sepCut = defaultSepCutForCutType(t.cut.cutType, next, t.cut.sepCut);
+              t.cut.cutType = next;
+            }}
+          >
             <option value="open_contour">open contour</option>
             <option value="pocketing">pocket</option>
             <option value="non_collar_contour">non-collar contour</option>
@@ -77,7 +86,7 @@
         {/if}
       </div>
       <div class="row">
-        <label class="field narrow" title="Slug-retention tab length in mm (ID_SEPCUT). 0 = no tab.">
+        <label class="field narrow" title="Tab width holding the slug. 2 mm default — machine pauses before cutting it (AESF mode permitting). 0 = no tab, slug falls free.">
           <span class="lbl">tab (sepCut)</span>
           <span class="with-unit">
             <input type="number" step="0.1" min="0" bind:value={t.cut.sepCut} />
