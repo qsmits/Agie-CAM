@@ -717,3 +717,47 @@ describe('splitStepAt — reversed LWPOLYLINE with bulge', () => {
     expect(lenA).toBeCloseTo(0.3 * Math.PI, 4);
   });
 });
+
+// ── Root-cause regression: splitStepAt MUST throw for CIRCLE steps ────────────
+//
+// CIRCLE entities are never split by the resolver — the loneCircle guard in
+// resolveToolpath handles them via angle override, and orderChain returns
+// `invalid` for multi-entity selections that still contain a raw CIRCLE.
+// This test pins that contract: if the guard ever regresses and a CIRCLE step
+// reaches splitStepAt, it must fail loudly rather than silently produce a
+// wrong walk.
+//
+// Bug reference: viewer drag-release left startDragging=true when any commit
+// callback threw synchronously — fixed by clearing state BEFORE invoking
+// onStartSet/onPierceSet in Viewer.svelte:onPointerUp.
+
+describe('splitStepAt — CIRCLE step throws (root-cause regression)', () => {
+  const circleEntity: Entity = {
+    id: 'C1', type: 'CIRCLE', layer: '0',
+    center: { x: 0, y: 0 }, radius: 5,
+  };
+
+  it('throws for forward CIRCLE step at any t', () => {
+    const s = step(circleEntity, false);
+    expect(() => splitStepAt(s, 0.5)).toThrow(
+      'splitStepAt: CIRCLE steps cannot be split (use lone-circle override path)',
+    );
+  });
+
+  it('throws for reversed CIRCLE step at any t', () => {
+    const s = step(circleEntity, true);
+    expect(() => splitStepAt(s, 0.3)).toThrow(
+      'splitStepAt: CIRCLE steps cannot be split (use lone-circle override path)',
+    );
+  });
+
+  it('throws at t=0', () => {
+    const s = step(circleEntity, false);
+    expect(() => splitStepAt(s, 0)).toThrow('CIRCLE steps cannot be split');
+  });
+
+  it('throws at t=1', () => {
+    const s = step(circleEntity, false);
+    expect(() => splitStepAt(s, 1)).toThrow('CIRCLE steps cannot be split');
+  });
+});

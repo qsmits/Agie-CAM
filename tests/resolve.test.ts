@@ -176,3 +176,78 @@ describe('resolveToolpath — closed chain with virtual split', () => {
     expect(r.startPoint).toEqual({ x: 10, y: 0 });
   });
 });
+
+// ── Root-cause regression: CIRCLE never reaches splitStepAt via resolveToolpath ─
+//
+// splitStepAt throws for CIRCLE steps (it cannot geometrically split a full circle).
+// The resolver must guard this via the loneCircle branch (for lone-circle toolpaths)
+// and via orderChain returning `invalid` for multi-entity selections containing a
+// raw CIRCLE (because expandClosedEntities cannot split a CIRCLE with <2 touch points).
+//
+// These tests prove the guard is intact: resolveToolpath must NEVER throw when given
+// any real user geometry + a mid-contour startOverride.  If the loneCircle guard
+// regresses, the call to splitStepAt inside the closed-chain override branch would
+// throw 'splitStepAt: CIRCLE steps cannot be split', wedging the Viewer's drag state.
+//
+// Viewer fix: Viewer.svelte:onPointerUp now clears startDragging/pierceDragging BEFORE
+// invoking onStartSet/onPierceSet callbacks, so a throwing callback cannot leave drag
+// state stuck regardless of where in the commit path the exception originates.
+
+describe('resolveToolpath — loneCircle guard: startOverride never reaches splitStepAt', () => {
+  const c: Entity = { id: 'C1', type: 'CIRCLE', layer: '0', center: { x: 5, y: 5 }, radius: 5 };
+
+  const overridePoints = [
+    { x: 10, y: 5 },   // rightmost point on circumference
+    { x: 5, y: 10 },   // top
+    { x: 0, y: 5 },    // leftmost
+    { x: 5, y: 0 },    // bottom (nearest to angle=−π/2)
+    { x: 7, y: 8 },    // arbitrary off-center point (projected to circumference)
+  ];
+
+  for (const p of overridePoints) {
+    it(`lone CIRCLE + override (${p.x},${p.y}): resolves without throw`, () => {
+      expect(() => resolveToolpath({
+        entities: [c], tolerance: 0.01, direction: 'forward',
+        startOverride: p,
+      })).not.toThrow();
+    });
+
+    it(`lone CIRCLE + override (${p.x},${p.y}): kind is closed`, () => {
+      const r = resolveToolpath({
+        entities: [c], tolerance: 0.01, direction: 'forward',
+        startOverride: p,
+      });
+      expect(r.kind).toBe('closed');
+    });
+  }
+});
+
+describe('resolveToolpath — closed chain with arc + startOverride: no throw', () => {
+  // D-shape: line (0,0)→(10,0) plus CCW arc center=(5,0) r=5 from 0 to PI.
+  const arcEntity: Entity = {
+    id: 'ARC1', type: 'ARC', layer: '0',
+    center: { x: 5, y: 0 }, radius: 5, startAngle: 0, endAngle: Math.PI,
+  };
+  const lineEntity: Entity = {
+    id: 'L1', type: 'LINE', layer: '0',
+    start: { x: 0, y: 0 }, end: { x: 10, y: 0 },
+  };
+  const dShape = [arcEntity, lineEntity];
+
+  const overridePoints = [
+    { x: 5, y: 5 },    // mid-arc (top of D)
+    { x: 5, y: 0 },    // mid-line
+    { x: 10, y: 0 },   // at node (arc-line junction)
+    { x: 0, y: 0 },    // other node
+    { x: 8, y: 3.5 },  // on arc body
+  ];
+
+  for (const p of overridePoints) {
+    it(`D-shape + override (${p.x},${p.y}): no throw`, () => {
+      expect(() => resolveToolpath({
+        entities: dShape, tolerance: 0.01, direction: 'forward',
+        startOverride: p,
+      })).not.toThrow();
+    });
+  }
+});

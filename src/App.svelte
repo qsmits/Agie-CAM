@@ -524,12 +524,24 @@
           activeHaloColor={toolpathsStore.active()?.color}
           activeToolpathId={toolpathsStore.activeId}
           onPierceSet={(p) => {
-            const active = toolpathsStore.active();
-            if (active) toolpathsStore.setPiercePoint(active.id, p);
+            try {
+              const active = toolpathsStore.active();
+              if (active) toolpathsStore.setPiercePoint(active.id, p);
+            } catch (err) {
+              // Surface commit errors to the console; the Viewer already cleared
+              // its drag state before invoking this callback.
+              console.error('[onPierceSet] commit failed:', err);
+            }
           }}
           onStartSet={(p) => {
-            const active = toolpathsStore.active();
-            if (active) toolpathsStore.setStartOverride(active.id, p);
+            try {
+              const active = toolpathsStore.active();
+              if (active) toolpathsStore.setStartOverride(active.id, p);
+            } catch (err) {
+              // Surface commit errors to the console; the Viewer already cleared
+              // its drag state before invoking this callback.
+              console.error('[onStartSet] commit failed:', err);
+            }
           }}
           onEntityClick={onEntityClickWithModifiers}
           {onEntityDelete}

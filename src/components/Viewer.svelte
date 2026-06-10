@@ -285,30 +285,36 @@
     panY = dragStart.panY + (e.clientY - dragStart.y);
   }
   function onPointerUp() {
+    // Capture commit values BEFORE clearing state so that a throwing callback
+    // cannot leave startDragging / pierceDragging / dragging stuck.
+    // Pattern: snapshot → clear ALL state → invoke callback (after cleanup).
     if (startDragging) {
-      if (startSnapActive && startLivePos) {
-        onStartSet?.(startLivePos); // snapped to a node
-      } else {
-        const finalPos = startLivePos ?? cursorWorld;
-        if (finalPos) onStartSet?.(finalPos);
-      }
+      const commitPos = startSnapActive && startLivePos
+        ? startLivePos
+        : (startLivePos ?? cursorWorld);
+      // Clear all start-drag state first.
       startDragging = false;
       startDragOverlayId = null;
       startDragCandidates = [];
       startSnapActive = false;
       startLivePos = null;
+      // Invoke commit callback after state is clean.
+      if (commitPos) onStartSet?.(commitPos);
     }
     if (pierceDragging && pierceDragOverlay) {
-      if (pierceSnapActive) {
-        onPierceSet?.(null); // snap → auto
-      } else {
-        const finalPos = pierceLivePos ?? cursorWorld;
-        if (finalPos) onPierceSet?.(finalPos);
-      }
+      const commitSnap = pierceSnapActive;
+      const commitPos = pierceLivePos ?? cursorWorld;
+      // Clear all pierce-drag state first.
       pierceDragging = false;
       pierceDragOverlay = null;
       pierceSnapActive = false;
       pierceLivePos = null;
+      // Invoke commit callback after state is clean.
+      if (commitSnap) {
+        onPierceSet?.(null); // snap → auto
+      } else if (commitPos) {
+        onPierceSet?.(commitPos);
+      }
     }
     dragging = false;
   }
