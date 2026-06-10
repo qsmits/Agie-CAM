@@ -20,6 +20,8 @@
       point: Point;
       arrowTo?: Point;          // tip of the direction arrow (in world coords)
       candidates: Point[];      // every legal start position the user can click
+      /** True only for closed chains — enables the drag handle on the start dot. */
+      draggable?: boolean;
     };
     issuePoint?: Point;         // rendered as a red X when set
     snapSource?: Point;         // rendered as a yellow ring when set
@@ -66,6 +68,8 @@
     /** Fired when the active toolpath's pierce circle is dragged and released.
      *  null = snap to auto position; Point = manual position. */
     onPierceSet?: (p: Point | null) => void;
+    /** Fired when the active toolpath's start dot is dragged and released. */
+    onStartSet?: (p: Point) => void;
   } = $props();
 
   function screenToWorld(sx: number, sy: number): Point {
@@ -160,7 +164,38 @@
     e.preventDefault();
   }
 
-  function onKeyDown(e: KeyboardEvent) { if (e.code === 'Space') space = true; }
+  // Start-dot drag handle state (mirrors pierce drag).
+  let startDragging = $state(false);
+  let startSnapActive = $state(false);
+  let startLivePos = $state<Point | null>(null);
+  let startDragCandidates = $state<Point[]>([]);
+  let startDragOverlayId = $state<string | null>(null);
+  const START_SNAP_PX = 8;
+
+  function startStartDrag(e: PointerEvent, overlay: typeof overlays[number]) {
+    if (e.button !== 0) return;
+    if (!overlay?.start) return;
+    startDragging = true;
+    startDragOverlayId = overlay.toolpathId ?? null;
+    startDragCandidates = overlay.start.candidates.slice();
+    startSnapActive = false;
+    startLivePos = null;
+    (e.currentTarget as SVGElement).setPointerCapture(e.pointerId);
+    e.stopPropagation();
+    e.preventDefault();
+  }
+
+  function onKeyDown(e: KeyboardEvent) {
+    if (e.code === 'Space') space = true;
+    if (e.code === 'Escape' && startDragging) {
+      // Cancel start-dot drag without committing.
+      startDragging = false;
+      startDragOverlayId = null;
+      startDragCandidates = [];
+      startSnapActive = false;
+      startLivePos = null;
+    }
+  }
   function onKeyUp(e: KeyboardEvent)   { if (e.code === 'Space') space = false; }
 
   function onPointerDown(e: PointerEvent) {
@@ -219,11 +254,48 @@
       }
       return; // don't pan while pierce-dragging
     }
+    if (startDragging) {
+      if (rect) {
+        const cursorW = screenToWorld(e.clientX - rect.left, e.clientY - rect.top);
+        // Snap to candidate nodes in screen space.
+        let snapped = false;
+        for (const cand of startDragCandidates) {
+          const csx = tx(cand.x);
+          const csy = ty(cand.y);
+          const dsx = e.clientX - rect.left - csx;
+          const dsy = e.clientY - rect.top  - csy;
+          if (Math.hypot(dsx, dsy) <= START_SNAP_PX) {
+            startLivePos = { x: cand.x, y: cand.y };
+            startSnapActive = true;
+            snapped = true;
+            break;
+          }
+        }
+        if (!snapped) {
+          startSnapActive = false;
+          startLivePos = cursorW;
+        }
+      }
+      return; // don't pan while start-dragging
+    }
     if (!dragging) return;
     panX = dragStart.panX + (e.clientX - dragStart.x);
     panY = dragStart.panY + (e.clientY - dragStart.y);
   }
   function onPointerUp() {
+    if (startDragging) {
+      if (startSnapActive && startLivePos) {
+        onStartSet?.(startLivePos); // snapped to a node
+      } else {
+        const finalPos = startLivePos ?? cursorWorld;
+        if (finalPos) onStartSet?.(finalPos);
+      }
+      startDragging = false;
+      startDragOverlayId = null;
+      startDragCandidates = [];
+      startSnapActive = false;
+      startLivePos = null;
+    }
     if (pierceDragging && pierceDragOverlay) {
       if (pierceSnapActive) {
         onPierceSet?.(null); // snap → auto
@@ -659,11 +731,16 @@
           onclick={(e) => { e.stopPropagation(); onStartPick?.(p); }}
         />
       {/each}
-      <!-- current start: filled dot, no interaction -->
+      <!-- current start: drag handle for active closed toolpath; non-interactive otherwise -->
+      {@const startIsActive = overlay.toolpathId === activeToolpathId && !!start.draggable}
+      {@const livePt = startIsActive && startDragging && startLivePos ? startLivePos : start.point}
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
       <circle
-        cx={tx(start.point.x)} cy={ty(start.point.y)} r="6"
+        cx={tx(livePt.x)} cy={ty(livePt.y)} r="6"
         fill={overlay.color} stroke="white" stroke-width="2"
-        pointer-events="none"
+        style:cursor={startIsActive ? 'grab' : 'default'}
+        pointer-events={startIsActive ? 'auto' : 'none'}
+        onpointerdown={startIsActive ? (e) => startStartDrag(e, overlay) : undefined}
       />
     {/if}
     {#if overlay.start?.arrowTo}

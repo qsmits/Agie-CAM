@@ -38,6 +38,8 @@
       point: Point;
       arrowTo?: Point;
       candidates: Point[];
+      /** True only for closed chains — enables the drag handle on the start dot. */
+      draggable?: boolean;
     };
     issuePoint?: Point;
     snapSource?: Point;
@@ -194,7 +196,7 @@
       out.push({
         toolpathId: t.id,
         color: t.color,
-        start: { point: cutStart, arrowTo, candidates },
+        start: { point: cutStart, arrowTo, candidates, draggable: resolved.kind === 'closed' },
         snapSource: isActive ? snapSource?.point : undefined,
         offsetSegs,
         pierce,
@@ -515,6 +517,10 @@
           onPierceSet={(p) => {
             const active = toolpathsStore.active();
             if (active) toolpathsStore.setPiercePoint(active.id, p);
+          }}
+          onStartSet={(p) => {
+            const active = toolpathsStore.active();
+            if (active) toolpathsStore.setStartOverride(active.id, p);
           }}
           onEntityClick={onEntityClickWithModifiers}
           {onEntityDelete}
