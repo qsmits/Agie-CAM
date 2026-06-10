@@ -237,17 +237,7 @@
           </span>
         </label>
       </div>
-      <div class="row">
-        <label class="field narrow" title="Cut-sequencing parameter.">
-          <span class="lbl">sequencing</span>
-          <input type="number" step="0.01" min="0" bind:value={t.cut.quality.params.sequencing} />
-        </label>
-      </div>
-      <div class="flags">
-        <label class="flag"><input type="checkbox" bind:checked={t.cut.quality.params.flagA} />flag A</label>
-        <label class="flag"><input type="checkbox" bind:checked={t.cut.quality.params.flagB} />flag B</label>
-        <label class="flag"><input type="checkbox" bind:checked={t.cut.quality.params.flagC} />flag C</label>
-      </div>
+      <p class="quality-note">sequencing + machine flags are emitted from the preset (corpus-safe values).</p>
     </section>
   {/if}
 </FloatingDialog>
@@ -275,8 +265,7 @@
   .with-unit input { flex: 1; }
   .unit { font-size: 0.75rem; color: #888; }
   .fixed-value { font-size: 0.85rem; padding: 0.2rem 0.35rem; background: #f4f4f4; border: 1px solid #ddd; border-radius: 3px; color: #555; font-style: italic; }
-  .flags { display: flex; gap: 1rem; margin-top: 0.4rem; }
-  .flag { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.8rem; color: #333; cursor: pointer; }
+  .quality-note { margin: 0.4rem 0 0; font-size: 0.68rem; color: #aaa; line-height: 1.3; }
 .link-reset { background: none; border: none; padding: 0; color: #b85510; font-size: 0.7rem; text-transform: none; letter-spacing: 0; cursor: pointer; font-weight: 500; text-decoration: underline; }
   .link-reset:hover { color: #8b3d0a; }
 </style>
